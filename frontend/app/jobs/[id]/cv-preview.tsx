@@ -1,7 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { Job, Language, MasterProfile } from "@/lib/types";
 
@@ -236,6 +245,40 @@ function AddRow({
   );
 }
 
+/** Hover-revealed remove control. `onConfirm` = whole entry (asks first);
+ *  without it = one-click bullet removal. Never printed. */
+function RemoveControl({
+  label,
+  onConfirm,
+  className,
+}: {
+  label: string;
+  onConfirm?: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onConfirm?.();
+      }}
+      className={cn(
+        "print:hidden inline-flex shrink-0 items-center rounded p-0.5 text-neutral-400 opacity-0 transition-opacity hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 dark:hover:text-red-400",
+        className,
+      )}
+    >
+      {onConfirm ? (
+        <Trash2 className="h-3 w-3" />
+      ) : (
+        <X className="h-3 w-3" />
+      )}
+    </button>
+  );
+}
+
 export function CvPreview({
   profile,
   job,
@@ -254,6 +297,22 @@ export function CvPreview({
   const linksLine = [c.github, c.linkedin, c.portfolio]
     .filter(Boolean)
     .join("  ·  ");
+  const [pendingRemoval, setPendingRemoval] = useState<{
+    kind: "experience" | "project";
+    id: string;
+    label: string;
+  } | null>(null);
+
+  function removeEntry() {
+    if (!pendingRemoval) return;
+    const { kind, id } = pendingRemoval;
+    onEditProfile((p) =>
+      kind === "experience"
+        ? { ...p, experience: p.experience.filter((e) => e.id !== id) }
+        : { ...p, projects: p.projects.filter((pr) => pr.id !== id) },
+    );
+    setPendingRemoval(null);
+  }
 
   return (
     <div>
@@ -344,7 +403,7 @@ export function CvPreview({
           <Section title={L.experience}>
             <ul className="space-y-4">
               {profile.experience.map((exp) => (
-                <li key={exp.id} data-cv-target={exp.id} className="relative">
+                <li key={exp.id} data-cv-target={exp.id} className="group relative">
                   <div className="flex items-baseline justify-between gap-4">
                     <p className="font-semibold">
                       {exp.jobTitle}
@@ -354,13 +413,25 @@ export function CvPreview({
                         {exp.location ? `, ${exp.location}` : ""}
                       </span>
                     </p>
-                    <p className="shrink-0 text-xs text-neutral-600">
-                      {fmtRange(exp.startDate, exp.endDate, L.present)}
-                    </p>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <p className="text-xs text-neutral-600">
+                        {fmtRange(exp.startDate, exp.endDate, L.present)}
+                      </p>
+                      <RemoveControl
+                        label={`Remove ${exp.jobTitle || "entry"} from this CV`}
+                        onConfirm={() =>
+                          setPendingRemoval({
+                            kind: "experience",
+                            id: exp.id,
+                            label: exp.jobTitle || "this experience",
+                          })
+                        }
+                      />
+                    </div>
                   </div>
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 leading-snug">
                     {exp.bullets.map((b, i) => (
-                      <li key={i}>
+                      <li key={i} className="group relative pr-4">
                         <Editable
                           block
                           value={b}
@@ -374,6 +445,25 @@ export function CvPreview({
                                       ...e,
                                       bullets: e.bullets.map((eb, bi) =>
                                         bi === i ? v : eb,
+                                      ),
+                                    }
+                                  : e,
+                              ),
+                            }))
+                          }
+                        />
+                        <RemoveControl
+                          label="Remove bullet"
+                          className="absolute right-0 top-0"
+                          onConfirm={() =>
+                            onEditProfile((p) => ({
+                              ...p,
+                              experience: p.experience.map((e) =>
+                                e.id === exp.id
+                                  ? {
+                                      ...e,
+                                      bullets: e.bullets.filter(
+                                        (_, bi) => bi !== i,
                                       ),
                                     }
                                   : e,
@@ -410,18 +500,30 @@ export function CvPreview({
           <Section title={L.projects}>
             <ul className="space-y-4">
               {profile.projects.map((prj) => (
-                <li key={prj.id} data-cv-target={prj.id} className="relative">
-                  <p className="font-semibold leading-snug">
-                    {prj.name}
-                    {prj.links.map((l) => (
-                      <span
-                        key={l.url}
-                        className="ml-2 font-normal text-xs text-neutral-600"
-                      >
-                        {l.label}: {l.url}
-                      </span>
-                    ))}
-                  </p>
+                <li key={prj.id} data-cv-target={prj.id} className="group relative">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold leading-snug">
+                      {prj.name}
+                      {prj.links.map((l) => (
+                        <span
+                          key={l.url}
+                          className="ml-2 font-normal text-xs text-neutral-600"
+                        >
+                          {l.label}: {l.url}
+                        </span>
+                      ))}
+                    </p>
+                    <RemoveControl
+                      label={`Remove ${prj.name || "project"} from this CV`}
+                      onConfirm={() =>
+                        setPendingRemoval({
+                          kind: "project",
+                          id: prj.id,
+                          label: prj.name || "this project",
+                        })
+                      }
+                    />
+                  </div>
                   {prj.techStack.length > 0 && (
                     <p className="leading-snug text-neutral-700">
                       {prj.techStack.join(", ")}
@@ -429,7 +531,7 @@ export function CvPreview({
                   )}
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 leading-snug">
                     {prj.bullets.map((b, i) => (
-                      <li key={i}>
+                      <li key={i} className="group relative pr-4">
                         <Editable
                           block
                           value={b}
@@ -443,6 +545,25 @@ export function CvPreview({
                                       ...pr,
                                       bullets: pr.bullets.map((pb, pi) =>
                                         pi === i ? v : pb,
+                                      ),
+                                    }
+                                  : pr,
+                              ),
+                            }))
+                          }
+                        />
+                        <RemoveControl
+                          label="Remove bullet"
+                          className="absolute right-0 top-0"
+                          onConfirm={() =>
+                            onEditProfile((p) => ({
+                              ...p,
+                              projects: p.projects.map((pr) =>
+                                pr.id === prj.id
+                                  ? {
+                                      ...pr,
+                                      bullets: pr.bullets.filter(
+                                        (_, pi) => pi !== i,
                                       ),
                                     }
                                   : pr,
@@ -621,6 +742,37 @@ export function CvPreview({
           </Section>
         )}
       </article>
+
+      {pendingRemoval ? (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v) setPendingRemoval(null);
+          }}
+        >
+          <DialogContent className="print:hidden sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Remove from this CV?</DialogTitle>
+              <DialogDescription>
+                {pendingRemoval.label} will be removed from this CV version
+                only. Your profile keeps it — you can restore it from the
+                profile later.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setPendingRemoval(null)}
+              >
+                Keep it
+              </Button>
+              <Button variant="destructive" onClick={removeEntry}>
+                Remove from CV
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

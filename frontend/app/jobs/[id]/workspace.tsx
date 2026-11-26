@@ -504,10 +504,9 @@ export function Workspace({ jobId }: { jobId: string }) {
                 Print / Save as PDF
               </Button>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Click any line to edit it. Hover a section to reveal{" "}
-                <span className="font-medium text-foreground">+ add</span> a
-                bullet — or flash a section from a keyword, then use its add
-                option. When you&apos;re happy, print above.
+                Click any line to edit. Hover an entry or bullet to remove it
+                (your profile keeps everything). When you&apos;re happy, print
+                above.
               </p>
             </div>
           </aside>
