@@ -242,7 +242,9 @@ type Job = {
   cvFr: MasterProfile | null;      // French copy — AI-generated once, persisted; null = not yet
   fileName?: string;               // renamed PDF filename, else client default
   keywords: Keyword[];             // the JD's requirements — NEVER matched/missing/score
-                                   // (those are computed live from these + cv text)
+                                    // (those are computed live from these + cv text)
+  applicationNotes: string[];      // non-skill requirements from the JD (years,
+                                    // location, language, links/codes) — display only
   aiUsed: boolean;                 // true = AI generated this CV (#6 is AI-required, so
                                    // always true today; kept so the UI can tell the story)
   // Legacy fields from old browser data: NOT part of the API. The backend
@@ -293,9 +295,10 @@ jobs     (id PK, title, company, language, description,
 ```
 
 The DB column keeps its historical name **`analysis`** but its content is
-now the keyword list (`Keyword[]` JSON) — the API field is `keywords`. No
-migration needed (no rows carried the old shape; any straggler row's old
-dict content is ignored by `row_keywords()`).
+now `{ "keywords": Keyword[], "applicationNotes": string[] }` — the API
+fields are `keywords` and `applicationNotes`. No migration needed (no new
+column: the existing JSONB holds both; bare-list rows from before still
+read as keywords via `row_keywords()`, and `row_notes()` returns `[]`).
 
 No `status` column (the old draft/analyzed pipeline was dropped — it never
 reflected real state). If an old client sends `status`, ignore it silently,
@@ -612,8 +615,10 @@ Requirements:
         `certifications`
       - AI-rewritten: `summary`, `experience`, `projects`, `skillGroups` —
         hard rules:
-        reuse ONLY real entries from the profile (drop irrelevant ones),
-        order by relevance to the JD; kept entries keep ALL their bullets
+        reuse ONLY real entries from the profile (drop the ones with no
+        concrete JD evidence — no fixed count, keep as many as genuinely
+        help; zero relevant entries is allowed), order by relevance to the
+        JD; kept entries keep ALL their bullets
         and technologies (reworded, never dropped), figures/dates copied
         verbatim (never recomputed), **never invent** facts; whenever a
         keyword is backed by profile facts/tools, its exact `term` string
@@ -630,15 +635,17 @@ Requirements:
        candidate lacks; skip soft-skill clichés. `tier` required/optional,
        `aliases` spellings/phrasings of the SAME concept. Cleaned per 4b
        Rule 2; empty → fail. No cap — ~25 terms is normal.
-     - also return `application_notes`: 3-4 short strings for non-skill
-       requirements (years, location, language, links/codes). The model
-       returns it but the code currently IGNORES it — not stored, not
-       shown; schema + UI are planned later.
+      - also return `application_notes`: 3-4 short strings for non-skill
+        requirements (years, location, language, links/codes). Cleaned
+        (short strings, no duplicates, cap 6), stored in the same `analysis`
+        JSONB next to `keywords`, returned as `applicationNotes` and shown
+        in the workspace's left panel. Display only — never part of the CV,
+        never scored.
      - entry ids must be the profile's existing `exp-*` / `prj-*` ids —
        entries with unknown ids are dropped (the never-invent check)
-   3. **Validate everything**: Pydantic model, keyword cleaning, id-list
-      and skill-multiset guards. ANY failure (bad JSON, no keywords, no
-      reusable experience/projects, skill dropped/invented) → raise
+   3. **Validate everything**: Pydantic model, keyword cleaning, unknown-id
+      drop and skill-multiset guards. ANY failure (bad JSON, no keywords,
+      skill dropped/invented) → raise
    4. **On ANY exception → `503`**, and the `detail` names the real cause:
       provider failures (`AIError` from `core/ai.py`) →
       `"AI could not generate a CV — AI is busy right now (provider 503
@@ -647,7 +654,7 @@ Requirements:
       — no row is written, transaction rolled back. There is NO
       freeze/fake fallback.
   5. Success: `createdAt = now`, `language = "en"`, `cvFr = null`,
-     `fileName` unset, `analysis` column = the cleaned keyword list, insert
+     `fileName` unset, `analysis` column = `{keywords, applicationNotes}`, insert
      with `ai_used = true` → `201`
 - Response `201`: the full `Job` — `keywords` in place, `aiUsed: true`
   (always true today: #6 is AI-required; the field stays so the UI can
@@ -726,15 +733,19 @@ Requirements:
   `"fr"` with no `cv_fr` → `422` "translate first", same rule as PUT.)
 - With a flash model: one prompt = fixed instruction block + the user's
   prompt + the active CV as JSON. The instruction block carries the hard
-  rules: **minimal diff — change only what the user asked, nothing else**;
-  editable: summary, experience, projects, skills; locked byte-for-byte:
-  contact, education, certifications; same ids, same entries, same order
-  (never add/remove/reorder); never invent employers, dates, titles or
-  numbers; write in the CV's own language (tech names as-is); **return ONLY
-  raw JSON**. Seconds, not minutes; strict timeout. No cache rule (unlike
-  #12) — every call is one model request.
-- Save path (mirror #12): validate against Pydantic → structure guard
-  (experience/project id lists must equal the source's) → locked-section
+   rules: **minimal diff — change only what the user asked, nothing else**;
+   editable: summary, experience, projects, skills; locked byte-for-byte:
+   contact, education, certifications; default: same ids, same entries,
+   same order — but when the Task explicitly asks to REMOVE an entry, omit
+   only that one, and when it asks to ADD one, a fresh `exp-*`/`prj-*` id
+   is allowed with facts only from the prompt/CV; never add/remove/reorder
+   anything not asked; never invent employers, dates, titles or numbers;
+   write in the CV's own language (tech names as-is); **return ONLY raw
+   JSON**. Seconds, not minutes; strict timeout. No cache rule (unlike
+   #12) — every call is one model request.
+ - Save path (mirror #12): validate against Pydantic → structure guard
+   (no duplicate ids; removals/new ids only when the prompt asks for them;
+   kept ids stay in source order) → locked-section
   check (contact, education, certifications deep-equal the source) → code
   wins on `updatedAt`/`lastExtractedAt` → reassign `cv` or `cv_fr`
   (JSONB: full reassign, never in-place mutation) → commit.
