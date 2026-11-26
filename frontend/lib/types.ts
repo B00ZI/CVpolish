@@ -102,6 +102,9 @@ export interface Job {
   /** The JD's requirements. Found/missing/score are derived live in the
    *  workspace (lib/cv-text.ts) — never stored, never sent. */
   keywords: Keyword[];
+  /** Non-skill requirements from the JD (years, location, language, links).
+   *  Display only — never part of the CV and never scored. */
+  applicationNotes: string[];
   /** true = AI generated this CV. #6 is AI-required, so always true today;
    *  kept so the UI can tell the story (and for a possible future non-AI path). */
   aiUsed?: boolean;

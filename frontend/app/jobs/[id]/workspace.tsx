@@ -2,7 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, FileText, Loader2, Printer, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  FileText,
+  Loader2,
+  Printer,
+  RotateCcw,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +31,7 @@ import {
 } from "@/lib/jobs-store";
 import { useAiProgress } from "@/lib/use-ai-progress";
 import { AiProgressList } from "@/components/ai-progress";
+import { loadProfile } from "@/lib/profile-store";
 import { errMsg } from "@/lib/api";
 import { defaultCvFileName } from "@/lib/filename";
 import { analyzeKeywords, cvText, type ScanResult } from "@/lib/cv-text";
@@ -49,6 +58,9 @@ export function Workspace({ jobId }: { jobId: string }) {
   // profile = the DISPLAYED CV document: job.cv (en) or job.cvFr (fr),
   // whichever job.language says is active. Edits write back to that one.
   const [profile, setProfile] = useState<MasterProfile | null>(null);
+  // Master profile is read-only here — used to restore entries removed
+  // from this job's CV. Failure to load it never blocks the workspace.
+  const [master, setMaster] = useState<MasterProfile | null>(null);
   const [autofitting, setAutofitting] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [aiProgressId, setAiProgressId] = useState<string | null>(null);
@@ -145,6 +157,18 @@ export function Workspace({ jobId }: { jobId: string }) {
       alive = false;
     };
   }, [jobId]);
+
+  useEffect(() => {
+    let alive = true;
+    loadProfile()
+      .then((p) => {
+        if (alive) setMaster(p);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   /** Optimistic small field change (title / fileName / language) + PATCH. */
   function patch(fields: {
@@ -258,6 +282,30 @@ export function Workspace({ jobId }: { jobId: string }) {
     id: g.id,
     label: g.category,
   }));
+
+  // Real profile entries missing from the CV currently shown — the source
+  // for the "Restore from profile" menu after a removal.
+  const restorable = useMemo(() => {
+    if (!master || !profile) return [];
+    const expIds = new Set(profile.experience.map((e) => e.id));
+    const prjIds = new Set(profile.projects.map((p) => p.id));
+    return [
+      ...master.experience
+        .filter((e) => !expIds.has(e.id))
+        .map((e) => ({
+          id: e.id,
+          label: e.jobTitle || "Experience",
+          kind: "experience" as const,
+        })),
+      ...master.projects
+        .filter((p) => !prjIds.has(p.id))
+        .map((p) => ({
+          id: p.id,
+          label: p.name || "Project",
+          kind: "project" as const,
+        })),
+    ];
+  }, [master, profile]);
 
   if (job === undefined) {
     return (
@@ -381,6 +429,35 @@ export function Workspace({ jobId }: { jobId: string }) {
     }));
   }
 
+  /** Bring a real profile entry back into the ACTIVE CV only. */
+  function restoreEntry(entry: {
+    id: string;
+    label: string;
+    kind: "experience" | "project";
+  }) {
+    if (!master) return;
+    if (entry.kind === "experience") {
+      const found = master.experience.find((e) => e.id === entry.id);
+      if (found) {
+        updateProfile((p) => ({
+          ...p,
+          experience: [...p.experience, found],
+        }));
+      }
+    } else {
+      const found = master.projects.find((p) => p.id === entry.id);
+      if (found) {
+        updateProfile((p) => ({
+          ...p,
+          projects: [...p.projects, found],
+        }));
+      }
+    }
+    toast.success("Restored to this CV", {
+      description: "From your profile — the profile itself is unchanged.",
+    });
+  }
+
   /** AI Editor: any free-text CV edit → POST integrate-missing against the
    *  ACTIVE document. A 503 (AI down) lands in catch — CV untouched. */
   async function autoFit(prompt: string) {
@@ -482,7 +559,7 @@ export function Workspace({ jobId }: { jobId: string }) {
               />
             </div>
 
-            <div className="cv-scroll min-h-0 space-y-4 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+            <div className="panel-scroll min-h-0 space-y-4 lg:flex-1 lg:overflow-y-auto lg:pr-2.5">
               <AnalysisBlock
                 matchedLive={matchedLive}
                 missingLive={missingLive}
@@ -492,10 +569,48 @@ export function Workspace({ jobId }: { jobId: string }) {
                 onQuickAdd={quickAdd}
                 onNavigate={navigate}
                 onHighlight={highlight}
-                autofitting={autofitting}
-                onAutoFit={autoFit}
-              />
-            </div>
+                  autofitting={autofitting}
+                  onAutoFit={autoFit}
+                />
+                {job.applicationNotes?.length ? (
+                  <ApplicationNotesCard notes={job.applicationNotes} />
+                ) : null}
+              </div>
+
+            {restorable.length > 0 ? (
+              <div className="shrink-0">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Restore from profile ({restorable.length})
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-80 space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Add a real entry back to this CV only — your profile is
+                      untouched.
+                    </p>
+                    {restorable.map((r) => (
+                      <button
+                        key={`${r.kind}-${r.id}`}
+                        type="button"
+                        onClick={() => restoreEntry(r)}
+                        className="block w-full truncate rounded-md border border-border px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted"
+                      >
+                        {r.kind === "experience" ? "Experience" : "Project"} —{" "}
+                        {r.label}
+                      </button>
+                    ))}
+                  </PopoverContent>
+                </Popover>
+              </div>
+            ) : null}
 
             {/* Always-visible finish bar */}
             <div className="shrink-0 border-t border-border bg-background pt-3">
@@ -738,6 +853,29 @@ function FileChip({
 }
 
 // ===== Score + keyword chips with the 3 actions =====
+
+/** Non-skill JD requirements — display only, never part of the CV or the
+ *  keyword score. */
+function ApplicationNotesCard({ notes }: { notes: string[] }) {
+  return (
+    <div className="rounded-xl border border-border bg-card px-5 py-4 print:hidden">
+      <p className="text-[13px] font-medium">Application notes</p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        Other requirements from the posting — not skills.
+      </p>
+      <ul className="mt-3 space-y-1.5">
+        {notes.map((note, i) => (
+          <li
+            key={`${i}-${note}`}
+            className="rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[13px] leading-snug text-foreground"
+          >
+            {note}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 // ===== Score card — pinned above the scrolling keyword lists =====
 
