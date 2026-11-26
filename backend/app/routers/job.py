@@ -280,10 +280,13 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
         "PostgreSQL; \"rest api\", \"rest apis\", \"api endpoints\" for "
         "RESTful APIs). Never a different technology (GraphQL is not an "
         "alias of REST). \"[]\" when none.\n"
-        "5. experience and projects: reuse ONLY entries from the profile "
-        "with their original \"id\". Drop irrelevant entries; order the "
-        "rest by relevance. Keep all bullets and stack items on kept "
-        "entries unless trimming redundant wording.\n"
+        "5. experience and projects: reuse entries from the profile with "
+        "their original \"id\" — never invent an entry or an id. Keep only "
+        "entries that give concrete evidence for THIS JD; drop entries "
+        "with no relevant skill or outcome. No fixed count: keep as many "
+        "as genuinely help the application. Keep all bullets and stack "
+        "items on kept entries unless trimming redundant wording; order "
+        "kept entries by relevance.\n"
         "6. Rewrite summary and bullets for THIS job using ONLY facts "
         "from the profile. Copy numbers, dates, and percentages/deltas "
         "verbatim — never recompute or round them. Whenever a keyword "
@@ -332,13 +335,6 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
         print(f"generate: dropped {len(exps_raw) - len(exps)} unknown experience id(s)")
     if len(prjs) < len(prjs_raw):
         print(f"generate: dropped {len(prjs_raw) - len(prjs)} unknown project id(s)")
-    # Model broke the reuse rule if nothing usable came back while the
-    # profile has entries — don't ship an empty-handed CV.
-    if profile_data.get("experience") and not exps:
-        raise ValueError("no reusable experience")
-    if profile_data.get("projects") and not prjs:
-        raise ValueError("no reusable projects")
-
     skill_groups = validate_skill_groups(
         raw.get("skillGroups"), profile_data.get("skillGroups", [])
     )
