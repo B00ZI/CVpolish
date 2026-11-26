@@ -194,6 +194,21 @@ def _parse_json(text):
     return json.loads(s)
 
 
+def _structural_intent(prompt: str) -> tuple[bool, bool]:
+    """(allow_remove, allow_add) read from the user's own words. Default is a
+    strict minimal diff: no entry may be added or removed unless asked."""
+    text = " " + prompt.lower() + " "
+    remove = (
+        re.search(r"\b(remove|delete|drop|erase|take out|get rid of)\b", text)
+        is not None
+    )
+    add = (
+        re.search(r"\b(add|create|new|insert|include|introduce)\b", text)
+        is not None
+    )
+    return remove, add
+
+
 # ---------- the generation seam ----------
 
 
@@ -679,9 +694,15 @@ def integrate_missing(
              "2. Editable: summary, experience, projects, skills. Locked "
              "byte-for-byte: contact, education, certifications — copy "
              "exactly.\n"
-             "3. Same ids, same entries, same order — never add, remove or "
-             "reorder.\n"
-             "4. Never invent employers, dates, titles or numbers.\n"
+             "3. DEFAULT: same ids, same entries, same order — never add, "
+             "remove or reorder. If the Task explicitly asks to REMOVE an "
+             "entry, omit only that entry. If the Task explicitly asks to "
+             "ADD an entry, you may add one with a fresh id "
+             "(\"exp-...\" / \"prj-...\") using ONLY facts stated in the "
+             "Task or already in the CV. Never add or remove anything that "
+             "was not asked.\n"
+             "4. Never invent employers, dates, titles or numbers. A new "
+             "entry may only use facts from the Task or the CV.\n"
              "5. Write in the CV's own language (French CV -> French text); "
              "tech names (GraphQL, React) stay as-is.\n"
          )
@@ -694,6 +715,33 @@ def integrate_missing(
              if data.get(key) != source.get(key):
                  raise ValueError(f"{key} must not change")
 
+         # Structure guard: an entry may be dropped or added only when the
+         # user's prompt asks for it. Kept entries stay in source order.
+         allow_remove, allow_add = _structural_intent(body.prompt)
+
+         def check_entries(returned, source_entries, label):
+             source_map = {e.get("id"): e for e in source_entries}
+             ids = [e.get("id") for e in returned]
+             if len(set(ids)) != len(ids):
+                 raise ValueError(f"duplicate {label} ids")
+             missing = set(source_map) - set(ids)
+             extra = set(ids) - set(source_map)
+             if missing and not allow_remove:
+                 raise ValueError(f"{label} entries removed without being asked")
+             if extra and not allow_add:
+                 raise ValueError(f"{label} entries added without being asked")
+             kept = [i for i in ids if i in source_map]
+             kept_set = set(kept)
+             if kept != [i for i in source_map if i in kept_set]:
+                 raise ValueError(f"{label} order changed")
+
+         check_entries(
+             data.get("experience", []), source.get("experience", []), "experience"
+         )
+         check_entries(
+             data.get("projects", []), source.get("projects", []), "projects"
+         )
+
          # Code wins on machine fields — never trust the model with them.
          data["updatedAt"] = source.get("updatedAt")
 
@@ -703,17 +751,6 @@ def integrate_missing(
                job.cv = data
                # No analysis to refresh — live scan + to_card own it.
 
-         if [e.get("id") for e in source.get("experience", [])] != [
-                     e.get("id") for e in data.get("experience", [])
-                 ]:
-                     raise ValueError("experience structure changed")
-         
-         if [p.get("id") for p in source.get("projects", [])] != [
-                     p.get("id") for p in data.get("projects", [])
-                 ]:
-                     raise ValueError("projects structure changed")
-
-         
          db.commit()
          db.refresh(job)
          return IntegrateMissingResponse( 
