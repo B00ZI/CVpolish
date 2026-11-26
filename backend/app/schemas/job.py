@@ -89,6 +89,7 @@ class Job(BaseModel):
     cvFr : Optional[MasterProfileResponse] =  None 
     fileName: Optional[str] = None
     keywords: List[Keyword] = []   # set at creation by #6's model; never scored server-side on this doc
+    applicationNotes: List[str] = []  # non-skill requirements from the JD
     aiUsed: bool = False
 
 

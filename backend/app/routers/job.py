@@ -162,6 +162,22 @@ def clean_keywords(raw) -> list[dict]:
     return out
 
 
+def clean_application_notes(raw) -> list[str]:
+    """Non-skill requirements from the JD: short strings, no duplicates."""
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        s = " ".join(item.split())
+        if s and s not in out:
+            out.append(s)
+        if len(out) == 6:
+            break
+    return out
+
+
 def validate_skill_groups(returned, source_groups: list) -> list[dict]:
     """Rule 9 — the model may regroup/reorder/rename groups, but the exact
     skill multiset must survive: none dropped, none invented, no duplicates."""
@@ -352,6 +368,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
         "title": title_raw.strip() or detected_title,
         "company": company_raw.strip(),
         "keywords": keywords,
+        "application_notes": clean_application_notes(raw.get("application_notes")),
         "ai_used": True,
     }
 
@@ -360,11 +377,20 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
 
 
 def row_keywords(row: JobModel) -> list:
-    """The stored keyword list (the analysis JSONB column now holds it).
-    Old dict-shaped rows (impossible since the jobs table was emptied —
-    guarded anyway) read as []."""
+    """analysis JSONB holds {keywords, applicationNotes}. Bare lists from
+    older rows still read as keywords."""
     raw = row.analysis
+    if isinstance(raw, dict):
+        raw = raw.get("keywords")
     return [k for k in raw if isinstance(k, dict)] if isinstance(raw, list) else []
+
+
+def row_notes(row: JobModel) -> list[str]:
+    """Application notes from the same JSONB — old rows have none."""
+    raw = row.analysis
+    if not isinstance(raw, dict):
+        return []
+    return [s for s in raw.get("applicationNotes", []) if isinstance(s, str)]
 
 
 def to_response_job(row: JobModel) -> Job:
@@ -379,6 +405,7 @@ def to_response_job(row: JobModel) -> Job:
         cvFr=row.cv_fr,
         fileName=row.file_name,
         keywords=[Keyword(**k) for k in row_keywords(row)],
+        applicationNotes=row_notes(row),
         aiUsed=row.ai_used,
     )
 
@@ -454,7 +481,10 @@ def create_job(
         company=generated["company"],
         description=body.description,  # verbatim, not the trimmed one
         cv=generated["cv"],
-        analysis=generated["keywords"],   # JSONB column holds the keyword list
+        analysis={
+            "keywords": generated["keywords"],
+            "applicationNotes": generated["application_notes"],
+        },
         ai_used=generated["ai_used"],
     )
     db.add(job)
