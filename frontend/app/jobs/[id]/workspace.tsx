@@ -742,10 +742,10 @@ function JobTitlePopover({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(job.title);
 
-  // Re-sync the draft whenever the popover opens
-  useEffect(() => {
-    if (open) setDraft(job.title);
-  }, [open, job.title]);
+  function changeOpen(v: boolean) {
+    if (v) setDraft(job.title);
+    setOpen(v);
+  }
 
   function commit() {
     const v = draft.trim();
@@ -754,7 +754,7 @@ function JobTitlePopover({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -852,7 +852,7 @@ function FileChip({
   );
 }
 
-// ===== Score + keyword chips with the 3 actions =====
+// ===== Score card + keyword scan + AI editor =====
 
 /** Non-skill JD requirements — display only, never part of the CV or the
  *  keyword score. */

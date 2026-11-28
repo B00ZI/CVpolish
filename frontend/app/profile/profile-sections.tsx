@@ -3,7 +3,6 @@ import { Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 import type { MasterProfile } from "@/lib/types";
 import type { Update } from "./profile-editor";
 
@@ -19,7 +18,7 @@ function Section({
   id: string;
   title: string;
   hint?: string;
-  /** Optional top-right control (e.g. a Save button that must not be missed). */
+  /** Optional top-right control for a section action. */
   action?: ReactNode;
   children: ReactNode;
 }) {
