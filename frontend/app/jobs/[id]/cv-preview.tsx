@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -224,15 +224,15 @@ function AddRow({
   );
 }
 
-/** Hover-revealed remove control. `onConfirm` = whole entry (asks first);
- *  without it = one-click bullet removal. Never printed. */
+/** Hover-revealed remove control. Entries pass a confirm dialog, bullets
+ *  pass a direct removal. Never printed. */
 function RemoveControl({
   label,
   onConfirm,
   className,
 }: {
   label: string;
-  onConfirm?: () => void;
+  onConfirm: () => void;
   className?: string;
 }) {
   return (
@@ -242,18 +242,14 @@ function RemoveControl({
       aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        onConfirm?.();
+        onConfirm();
       }}
       className={cn(
         "print:hidden inline-flex shrink-0 items-center rounded p-0.5 text-neutral-400 opacity-0 transition-opacity hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 dark:hover:text-red-400",
         className,
       )}
     >
-      {onConfirm ? (
-        <Trash2 className="h-3 w-3" />
-      ) : (
-        <X className="h-3 w-3" />
-      )}
+      <Trash2 className="h-3 w-3" />
     </button>
   );
 }
