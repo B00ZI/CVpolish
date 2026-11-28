@@ -42,6 +42,8 @@ interface AnalysisBlockProps {
   matchedLive: Keyword[];
   /** Required keywords absent from the CV → red chips. */
   missingLive: Keyword[];
+  /** Optional keywords present → lighter green chips (never scored). */
+  optionalFound: Keyword[];
   /** Optional keywords absent → orange chips (never counted in score). */
   optionalMissing: Keyword[];
   targets: { id: string; label: string }[];
@@ -254,11 +256,12 @@ export function Workspace({ jobId }: { jobId: string }) {
   // tiers honored, nothing stored anywhere. =====
   const scan = useMemo<ScanResult>(() => {
     if (!job || !profile)
-      return { score: 0, found: [], missing: [], optionalMissing: [] };
+      return { score: 0, found: [], missing: [], optionalFound: [], optionalMissing: [] };
     return analyzeKeywords(cvText(profile), job.keywords);
   }, [profile, job]);
   const matchedLive = scan.found;
   const missingLive = scan.missing;
+  const optionalFound = scan.optionalFound;
   const optionalMissing = scan.optionalMissing;
   const score = scan.score;
 
@@ -563,6 +566,7 @@ export function Workspace({ jobId }: { jobId: string }) {
               <AnalysisBlock
                 matchedLive={matchedLive}
                 missingLive={missingLive}
+                optionalFound={optionalFound}
                 optionalMissing={optionalMissing}
                 targets={targets}
                 categories={categories}
@@ -936,6 +940,7 @@ function ScoreCard({
 function AnalysisBlock({
   matchedLive,
   missingLive,
+  optionalFound,
   optionalMissing,
   targets,
   categories,
@@ -957,7 +962,7 @@ function AnalysisBlock({
         {/* Matched */}
         <section className="px-5 py-4">
         <h2 className="text-[15px] font-medium">You already have</h2>
-        {matchedLive.length === 0 ? (
+        {matchedLive.length === 0 && optionalFound.length === 0 ? (
           <p className="mt-1 text-[13px] text-muted-foreground">
             None of your keywords appear in this description — paste the full
             requirements section?
@@ -966,6 +971,14 @@ function AnalysisBlock({
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {matchedLive.map((kw) => (
               <MatchedChip key={kw.term} kw={kw} onHighlight={onHighlight} />
+            ))}
+            {optionalFound.map((kw) => (
+              <MatchedChip
+                key={`optional-${kw.term}`}
+                kw={kw}
+                optional
+                onHighlight={onHighlight}
+              />
             ))}
           </div>
         )}
@@ -1111,20 +1124,27 @@ function AiEditorBox({
 }
 
 /** Green chip — click flashes every CV spot where the keyword (or any of
- *  its aliases) appears. */
+ *  its aliases) appears. Nice-to-haves use a lighter green. */
 function MatchedChip({
   kw,
+  optional = false,
   onHighlight,
 }: {
   kw: Keyword;
+  optional?: boolean;
   onHighlight: (kw: Keyword) => void;
 }) {
   return (
     <button
       type="button"
       onClick={() => onHighlight(kw)}
-      title="Show on the CV"
-      className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 py-1 pl-2.5 pr-3 text-[13px] text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+      title={optional ? "Nice to have — show on the CV" : "Show on the CV"}
+      className={cn(
+        "cursor-pointer inline-flex items-center gap-1.5 rounded-full py-1 pl-2.5 pr-3 text-[13px] transition-colors",
+        optional
+          ? "border border-emerald-100 bg-emerald-50/60 text-emerald-600 hover:bg-emerald-100 dark:border-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-900/60"
+          : "border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900",
+      )}
     >
       <Check className="h-3 w-3" />
       {kw.term}

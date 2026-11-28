@@ -55,6 +55,7 @@ export interface ScanResult {
   score: number;
   found: Keyword[];           // required keywords present in the text
   missing: Keyword[];         // required keywords absent → red chips
+  optionalFound: Keyword[];   // optional keywords present → lighter green chips (never scored)
   optionalMissing: Keyword[]; // optional keywords absent → orange chips (never scored)
 }
 
@@ -66,11 +67,13 @@ export interface ScanResult {
 export function analyzeKeywords(text: string, keywords: Keyword[]): ScanResult {
   const found: Keyword[] = [];
   const missing: Keyword[] = [];
+  const optionalFound: Keyword[] = [];
   const optionalMissing: Keyword[] = [];
   for (const kw of keywords) {
     const hit = keywordHit(text, kw);
     if (kw.tier === "optional") {
-      if (!hit) optionalMissing.push(kw);
+      if (hit) optionalFound.push(kw);
+      else optionalMissing.push(kw);
     } else if (hit) {
       found.push(kw);
     } else {
@@ -82,6 +85,7 @@ export function analyzeKeywords(text: string, keywords: Keyword[]): ScanResult {
     score: total ? Math.round((found.length / total) * 100) : 0,
     found,
     missing,
+    optionalFound,
     optionalMissing,
   };
 }
