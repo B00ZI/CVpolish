@@ -404,6 +404,31 @@ export function CvPreview({
                       />
                     </div>
                   </div>
+                  {exp.technologies.length > 0 && (
+                    <p className="mt-0.5 text-[12px] leading-snug text-neutral-600">
+                      <span className="font-semibold">Tech: </span>
+                      <Editable
+                        value={exp.technologies.join(", ")}
+                        placeholder="Technologies"
+                        onSave={(v) =>
+                          onEditProfile((p) => ({
+                            ...p,
+                            experience: p.experience.map((e) =>
+                              e.id === exp.id
+                                ? {
+                                    ...e,
+                                    technologies: v
+                                      .split(",")
+                                      .map((s) => s.trim())
+                                      .filter(Boolean),
+                                  }
+                                : e,
+                            ),
+                          }))
+                        }
+                      />
+                    </p>
+                  )}
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 leading-snug">
                     {exp.bullets.map((b, i) => (
                       <li key={i} className="group relative pr-4">
