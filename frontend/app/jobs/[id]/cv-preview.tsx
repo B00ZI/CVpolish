@@ -122,34 +122,12 @@ function Editable({
         }}
         className={cn(
           "cursor-text rounded-sm transition-colors hover:bg-neutral-100 hover:outline hover:outline-1 hover:outline-neutral-300 dark:hover:bg-white/10 dark:hover:outline-white/25",
-          className,
-        )}
-      >
-        {value}
-      </span>
-    );
-  }
-
-  if (value === "") {
-    return (
-      <span
-        role="button"
-        tabIndex={0}
-        title="Click to edit"
-        onClick={open}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            open();
-          }
-        }}
-        className={cn(
-          "cursor-text rounded-sm text-neutral-400 transition-colors hover:bg-neutral-100 print:hidden dark:hover:bg-white/10",
+          !value && "text-neutral-400",
           block && "block",
           className,
         )}
       >
-        {placeholder}
+        {value || placeholder}
       </span>
     );
   }
@@ -158,6 +136,7 @@ function Editable({
     <textarea
       autoFocus
       value={draft}
+      placeholder={placeholder}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         if (skipBlur.current) return;
