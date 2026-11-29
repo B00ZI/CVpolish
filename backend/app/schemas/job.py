@@ -90,13 +90,12 @@ class Job(BaseModel):
     fileName: Optional[str] = None
     keywords: List[Keyword] = []   # set at creation by #6's model; never scored server-side on this doc
     applicationNotes: List[str] = []  # non-skill requirements from the JD
-    aiUsed: bool = False
 
 
 class TranslateResponse(BaseModel):
     """Body of POST /api/jobs/{id}/translate — small by design: the client
     adopts these three fields directly, it does not re-fetch the Job."""
-    aiUsed: bool
+    cached: bool                      # true = saved cvFr reused, zero model calls
     cvFr: Optional[MasterProfileResponse] = None
     language: Language
 
@@ -105,6 +104,5 @@ class IntegrateMissingRequest(BaseModel):
     language: Optional[Language] = None      
 
 class IntegrateMissingResponse(BaseModel):
-    aiUsed: bool
     cv: MasterProfileResponse                # both docs back, one unchanged
     cvFr: Optional[MasterProfileResponse] = None

@@ -374,7 +374,6 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
         "company": company_raw.strip(),
         "keywords": keywords,
         "application_notes": clean_application_notes(raw.get("application_notes")),
-        "ai_used": True,
     }
 
 
@@ -411,7 +410,6 @@ def to_response_job(row: JobModel) -> Job:
         fileName=row.file_name,
         keywords=[Keyword(**k) for k in row_keywords(row)],
         applicationNotes=row_notes(row),
-        aiUsed=row.ai_used,
     )
 
 # for the home page — score/counts computed HERE at read time (cards never
@@ -490,7 +488,7 @@ def create_job(
             "keywords": generated["keywords"],
             "applicationNotes": generated["application_notes"],
         },
-        ai_used=generated["ai_used"],
+        ai_used=True,  # DB column only — the API no longer exposes it
     )
     db.add(job)
     db.commit()
@@ -613,7 +611,7 @@ def translate_job(
         db.commit()
         db.refresh(job)
         return TranslateResponse(
-            aiUsed=False, cvFr=MasterProfileResponse(**job.cv_fr), language="fr"
+            cached=True, cvFr=MasterProfileResponse(**job.cv_fr), language="fr"
         )
 
     source = job.cv or {}
@@ -665,7 +663,7 @@ def translate_job(
         db.commit()
         db.refresh(job)
         return TranslateResponse(
-            aiUsed=True, cvFr=MasterProfileResponse(**data), language="fr"
+            cached=False, cvFr=MasterProfileResponse(**data), language="fr"
         )
     except AIError as e:
         print(e)
@@ -811,10 +809,7 @@ def integrate_missing(
 
          db.commit()
          db.refresh(job)
-         return IntegrateMissingResponse( 
-            aiUsed= True , cv = job.cv , cvFr = job.cv_fr
-
-         )
+         return IntegrateMissingResponse(cv=job.cv, cvFr=job.cv_fr)
 
          
 
