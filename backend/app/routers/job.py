@@ -54,44 +54,49 @@ def ai_progress(request_id: str):
 
 
 def cv_text(cv_data: dict) -> str:
-    """Rule 1 — the exact text the scan sees, lowercased. Nothing else."""
-    parts = [
-        cv_data.get("contact", {}).get("fullName", ""),
-        cv_data.get("contact", {}).get("targetTitle", ""),
-        cv_data.get("summary", ""),
-    ]
-    for e in cv_data.get("experience", []):
+    """Rule 1 — the exact text the scan sees, lowercased. Nothing else.
+    Nulls are empty strings (Pydantic emits None for optional fields) —
+    the frontend twin does the same with `?? ""`."""
+    def val(d, key):
+        return str((d.get(key) or ""))
+
+    def words(d, key):
+        return " ".join(x for x in (d.get(key) or []) if isinstance(x, str))
+
+    contact = cv_data.get("contact") or {}
+    parts = [val(contact, "fullName"), val(contact, "targetTitle"), val(cv_data, "summary")]
+    for e in cv_data.get("experience") or []:
         parts.extend(
             [
-                e.get("jobTitle", ""),
-                e.get("company", ""),
-                e.get("location", ""),
-                " ".join(e.get("technologies", [])),
-                " ".join(e.get("bullets", [])),
+                val(e, "jobTitle"),
+                val(e, "company"),
+                val(e, "location"),
+                words(e, "technologies"),
+                words(e, "bullets"),
             ]
         )
-    for prj in cv_data.get("projects", []):
+    for prj in cv_data.get("projects") or []:
         parts.extend(
             [
-                prj.get("name", ""),
-                " ".join(prj.get("techStack", [])),
-                prj.get("description", ""),
-                " ".join(prj.get("bullets", [])),
+                val(prj, "name"),
+                words(prj, "techStack"),
+                val(prj, "description"),
+                words(prj, "bullets"),
             ]
         )
-    for g in cv_data.get("skillGroups", []):
-        parts.append(" ".join(g.get("skills", [])))
-    for ed in cv_data.get("education", []):
+    for g in cv_data.get("skillGroups") or []:
+        parts.append(words(g, "skills"))
+    for ed in cv_data.get("education") or []:
         parts.extend(
             [
-                ed.get("degree", ""),
-                ed.get("major", ""),
-                ed.get("university", ""),
-                ed.get("location", ""),
+                val(ed, "degree"),
+                val(ed, "major"),
+                val(ed, "university"),
+                val(ed, "location"),
             ]
         )
-    for cert in cv_data.get("certifications", []):
-        parts.extend([cert.get("name", ""), cert.get("issuer", "")])
+    for cert in cv_data.get("certifications") or []:
+        parts.extend([val(cert, "name"), val(cert, "issuer")])
     return " ".join(parts).lower()
 
 
