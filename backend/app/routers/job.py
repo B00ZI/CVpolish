@@ -775,6 +775,31 @@ def integrate_missing(
              data.get("projects", []), source.get("projects", []), "projects"
          )
 
+         # "Never invent employers, dates, titles or numbers" is enforced for
+         # kept entries too — only bullets/stack/skills may be rewritten.
+         def check_kept_fields(returned, source_entries, label, locked):
+             src = {e.get("id"): e for e in source_entries}
+             for e in returned:
+                 orig = src.get(e.get("id"))
+                 if orig is None:
+                     continue
+                 for field in locked:
+                     if e.get(field) != orig.get(field):
+                         raise ValueError(f"{label} {field} changed without being asked")
+
+         check_kept_fields(
+             data.get("experience", []),
+             source.get("experience", []),
+             "experience",
+             ("jobTitle", "company", "startDate", "endDate"),
+         )
+         check_kept_fields(
+             data.get("projects", []),
+             source.get("projects", []),
+             "projects",
+             ("name", "links"),
+         )
+
          # Code wins on machine fields — never trust the model with them.
          data["updatedAt"] = source.get("updatedAt")
 
