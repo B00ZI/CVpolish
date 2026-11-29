@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -130,34 +130,6 @@ function AddBtn({
   );
 }
 
-export function AiButton({
-  busy,
-  onClick,
-  children,
-}: {
-  busy: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={busy}
-      onClick={onClick}
-      className="gap-1.5"
-    >
-      {busy ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      ) : (
-        <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-      )}
-      {children}
-    </Button>
-  );
-}
-
 function CardBox({
   children,
   onRemove,
@@ -227,13 +199,9 @@ export function ContactSection({
 export function SummarySection({
   profile,
   update,
-  busy,
-  onAi,
 }: {
   profile: MasterProfile;
   update: Update;
-  busy: boolean;
-  onAi: () => void;
 }) {
   const words = profile.summary.trim()
     ? profile.summary.trim().split(/\s+/).length
@@ -247,14 +215,9 @@ export function SummarySection({
         placeholder="2–3 sentences: your stack, years of experience, the value you deliver."
         onChange={(e) => update((p) => ({ ...p, summary: e.target.value }))}
       />
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-xs text-muted-foreground">
-          {words} words · aim for 80–120
-        </p>
-        <AiButton busy={busy} onClick={onAi}>
-          Generate summary
-        </AiButton>
-      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {words} words · aim for 80–120
+      </p>
       <p className="text-xs text-muted-foreground">
         Tip: this gets rewritten per job later — a solid base version is enough
         here.

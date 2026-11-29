@@ -108,16 +108,6 @@ export function ProfileEditor() {
 
   const update: Update = (fn) => setProfile((p) => fn(p));
 
-  // Summary rewrite has no backend endpoint yet — stay honest instead of
-  // faking a spinner. (Keyword extraction died with #4 — keywords are
-  // per-job now, read from the JD at CV creation.)
-  async function runAi() {
-    toast("Not wired yet", {
-      description:
-        "Summary rewriting is the next AI feature. Edit it by hand for now — it still feeds every generated CV.",
-    });
-  }
-
   const completeness = profileCompleteness(profile);
 
   async function reset() {
@@ -224,12 +214,7 @@ export function ProfileEditor() {
           </header>
 
           <ContactSection profile={profile} update={update} />
-          <SummarySection
-            profile={profile}
-            update={update}
-            busy={false}
-            onAi={runAi}
-          />
+          <SummarySection profile={profile} update={update} />
           <SkillsSection profile={profile} update={update} />
           <ExperienceSection profile={profile} update={update} />
           <ProjectsSection profile={profile} update={update} />
