@@ -14,11 +14,12 @@ timeout, bad model output) those endpoints return **`503` with a
 human-readable `{ "detail": "..." }`** — never a fake CV, never a silent
 `200`, never a raw `500`. Naturally non-AI features — scanning, editing,
 printing, the translate cache — always work. The translate cache is not a
-fallback: an existing `cvFr` is returned with `200 {aiUsed:false}` and zero
+fallback: an existing `cvFr` is returned with `200 {cached:true}` and zero
 model calls (the quota rule).
 
-Eleven endpoints (the old #4 extract-intelligence was retired when
-`aiIntelligence` was replaced by per-job `keywords`). Three AI branches
+Twelve endpoints (the old #4 extract-intelligence was retired when
+`aiIntelligence` was replaced by per-job `keywords`; the extra one is the
+`GET /api/jobs/ai-progress/{request_id}` progress poll). Three AI branches
 remain — #6 create, #11 integrate, #12 translate — each returning `503` on
 failure; only #12 has a cache rule.
 
@@ -129,7 +130,7 @@ on load instead of reading localStorage.
    `cv` string-values to French (structure, ids, tech names untouched;
    dates localized: "Feb 2023" → "févr. 2023", `endDate: null` →
    "Aujourd'hui") → server **saves `cvFr`** and sets `language: "fr"` →
-   returns `{aiUsed, cvFr, language}`. If `cvFr` already exists the server
+   returns `{cached, cvFr, language}`. If `cvFr` already exists the server
    returns it **without calling the model** (quota rule) unless
    `force: true` (explicit "Re-translate" after edits). Model failure →
    `503`, nothing saved.
@@ -138,7 +139,7 @@ on load instead of reading localStorage.
    (`"fr"` without it → 422).
 7. "Ask AI" under missing chips → `POST /api/jobs/{id}/integrate-missing`
    → runs the user's free-text prompt against **the displayed version**
-   (source or French), saves it, returns `{aiUsed, cv, cvFr}`. Model
+   (source or French), saves it, returns `{cv, cvFr}`. Model
    failure → `503`, document unchanged.
 8. Print: browser only (`window.print()`, filename via `document.title`)
    → **no endpoint at all**
@@ -158,10 +159,9 @@ on load instead of reading localStorage.
 - **One profile.** No `lang` anywhere on profile routes. Source language is
   English (constant). `Language = "en" | "fr"` survives only on jobs — it
   says which CV version is active.
-- **Ids are client-generated** (`job-*`, `sg-*`, `exp-*`, `prj-*`, `edu-*`,
-  `cert-*`). Backend treats them as opaque strings — the UI needs the id the
-  moment it creates a row, so waiting for the server to mint one adds
-  latency for no gain.
+- **Ids are opaque strings.** The server mints job ids (`job-{ms}-{uuid8}`);
+  entries keep the ids they had in the master profile (`sg-*`, `exp-*`,
+  `prj-*`, `edu-*`, `cert-*`). The backend never invents entry ids.
 - **`updatedAt` is informational.** The client holds correct state after a
   write; it stores but never reads server timestamps.
 - **Errors are plain:** `{ "detail": "..." }` (FastAPI default). The UI
@@ -172,11 +172,11 @@ on load instead of reading localStorage.
   changed. Try again in a moment.") — the client toasts it. Never a fake
   result, never a silent `200`, never a raw `500` (catch `Exception`, raise
   `HTTPException`, keep the transaction rolled back).
-- **The translate cache is the one `200 aiUsed:false` case:** it means
+- **The translate cache is the one `200 {cached:true}` case:** it means
   "reused the saved copy", not "AI failed" (quota rule: a translated CV is
   paid for once).
-- **AI calls are cheap and bounded:** free-tier flash-class model, strict
-  timeout (20 s cap in `core/ai.py`), translate answers from cache when
+- **AI calls are cheap and bounded:** free-tier flash-class models, 10 s per
+  candidate / 60 s total in `core/ai.py`, translate answers from cache when
   `cvFr` already exists. You are broke — quota is a feature.
 
 ---
@@ -234,7 +234,7 @@ type MasterProfile = {
 type Job = {
   id: string;
   language: Language;              // ACTIVE version shown/printed: "en" until translated
-  title: string;                   // from the AI (first JD line fallback is gone — #6 is AI-only)
+  title: string;                   // from the AI (first JD line only if the model returns a blank title)
   company: string;                 // from the AI
   description: string;             // raw pasted JD, stored verbatim
   createdAt: string;
@@ -245,8 +245,6 @@ type Job = {
                                     // (those are computed live from these + cv text)
   applicationNotes: string[];      // non-skill requirements from the JD (years,
                                     // location, language, links/codes) — display only
-  aiUsed: boolean;                 // true = AI generated this CV (#6 is AI-required, so
-                                   // always true today; kept so the UI can tell the story)
   // Legacy fields from old browser data: NOT part of the API. The backend
   // never stores or returns `rewrites` / `tailored`; the frontend ignores
   // them if an old localStorage dump still carries them.
@@ -275,13 +273,12 @@ type PatchJobRequest   = { title?: string; fileName?: string;
 type JobCvBody         = { cv: MasterProfile;
                            language?: Language };                    // PUT .../cv — which doc
 type TranslateRequest  = { target: "fr"; force?: boolean };          // POST .../translate
-type TranslateResponse = { aiUsed: boolean;
+type TranslateResponse = { cached: boolean;                         // saved copy reused, 0 model calls
                            cvFr: MasterProfile | null;
                            language: Language };
 type IntegrateRequest  = { prompt: string;                          // free text, any edit
                            language?: Language };                    // which doc to edit
-type IntegrateResponse = { aiUsed: boolean;
-                           cv: MasterProfile;
+type IntegrateResponse = { cv: MasterProfile;
                            cvFr: MasterProfile | null };
 ```
 
@@ -291,7 +288,7 @@ DB — two tables, that's it:
 profiles (id PK 'master', data JSONB, updated_at)
 jobs     (id PK, title, company, language, description,
           file_name nullable, created_at, analysis JSONB, cv JSONB,
-          cv_fr JSONB nullable, ai_used Boolean NOT NULL default False)
+          cv_fr JSONB nullable, ai_used Boolean NOT NULL default False — DB only, not in the API)
 ```
 
 The DB column keeps its historical name **`analysis`** but its content is
@@ -337,7 +334,11 @@ for each education  : degree + major + university + location
 for each certification : name + issuer
 ```
 
-(`experience[].technologies` counts as "on the CV" — decision 2026-11-09.)
+(`experience[].technologies` counts as "on the CV" — decision 2026-11-09,
+and is now rendered as an editable "Tech:" line in the A4 preview.)
+
+Null values in any of these fields count as empty strings on both sides
+(`or ""` in `cv_text()`, `?? ""` in `cvText`) — never crash the scan.
 
 **Rule 2 — where `keywords` come from:** ONLY from #6's model. The prompt
 returns `keywords: [{term, aliases, tier}]` — concrete skill/tool/practice
@@ -527,7 +528,7 @@ Requirements:
    (no `aiIntelligence` key anywhere — old ones in stored JSON are ignored)
 2. `GET /api/profile` → same profile back
 3. `POST /api/jobs` `{"description": "<JD above>"}`:
-   - **with a key** → `201`, `aiUsed: true`, `cv` visibly rewritten for the
+   - **with a key** → `201`, `cv` visibly rewritten for the
      JD, title "Frontend Developer" / company "Northwind Labs", and
      `keywords` = the model's cleaned list. Expect ~6 entries covering
      React, TypeScript, Next.js, Tailwind CSS, Git (required, found in the
@@ -543,8 +544,8 @@ Requirements:
 5. `POST /api/jobs/{id}/translate` `{"target":"fr"}`:
    - with key → `cvFr` = French copy (structure/ids intact, dates
      localized), `language: "fr"`, **saved on the row**
-   - repeat the call → returns the SAVED `cvFr` with `aiUsed: false`
-     (no model call — the quota rule); `{"force": true}` re-runs the model
+    - repeat the call → returns the SAVED `cvFr` with `cached: true`
+      (no model call — the quota rule); `{"force": true}` re-runs the model
    - AI fails → `503`, `cvFr` still null, `language` unchanged
 6. `PATCH /api/jobs/{id}` `{"language":"en"}` → `200`, `language` flips;
    `{"language":"fr"}` on a job with `cvFr: null` → `422`
@@ -656,9 +657,8 @@ Requirements:
   5. Success: `createdAt = now`, `language = "en"`, `cvFr = null`,
      `fileName` unset, `analysis` column = `{keywords, applicationNotes}`, insert
      with `ai_used = true` → `201`
-- Response `201`: the full `Job` — `keywords` in place, `aiUsed: true`
-  (always true today: #6 is AI-required; the field stays so the UI can
-  tell the story and so a future non-AI path has a signal).
+- Response `201`: the full `Job` — `keywords` and `applicationNotes` in
+  place. No AI-status field: #6 is AI-required, so failure means no row.
 
 #### `DELETE /api/jobs/{id}`
 - Trash icon on a home card, after confirm. Deletes the row (its `cv`,
@@ -697,22 +697,23 @@ Requirements:
 - Body: `{ "target": "fr", "force": false }` (only `"fr"` in v1 → else
   `422`).
 - **Cache rule (quota safety), checked FIRST:** if `cv_fr` already exists
-  and `force` is not true → return `200 {aiUsed: false, cvFr: <saved>,
+  and `force` is not true → return `200 {cached: true, cvFr: <saved>,
   language: "fr"}` **without calling the model** (and flip the active
   language to fr). This is the "I'm broke" requirement: a translated CV is
-  paid for once. `aiUsed: false` here means *cache hit*, not failure.
+  paid for once. `cached: true` means *cache hit*, not failure.
 - **AI path:** load `cv` (source) → flash model: translate every string
   value to French, **keep JSON structure, all ids, and tech/product names
   (React, Docker, Next.js…) untranslated**, localize dates
   ("Feb 2023" → "févr. 2023", `endDate: null` → "Aujourd'hui") → validate
-  against the Pydantic schema **and the id-list structure guard**
-  (experience/project ids must equal the source's — a garbled reply can't
-  rewrite your structure) → code wins on machine timestamps (`updatedAt`,
-  `lastExtractedAt`) → save `cv_fr` (full JSONB reassign), set
-  `language = "fr"` → `200 {aiUsed: true, cvFr, language}`.
+  against the Pydantic schema **and the full structure guard** (ids and
+  order of experience/projects/skillGroups/education/certifications, exact
+  skill multiset, and contact URLs/emails/phone — a garbled reply can't
+  silently drop data) → code wins on machine timestamp (`updatedAt`) →
+  save `cv_fr` (full JSONB reassign), set `language = "fr"` →
+  `200 {cached: false, cvFr, language}`.
 - **Model failure (no key / quota / timeout / bad output / guard trip):**
   rollback → `503` whose `detail` names the cause, e.g. `"AI couldn't
-  translate the CV — AI request timed out (20s limit); French version not
+  translate the CV — AI request timed out; French version not
   created."` — `cv_fr` stays as it was (usually null), `language`
   unchanged. Client toasts the detail. Never a fake translation, never a
   raw `500`.
@@ -743,13 +744,13 @@ Requirements:
    write in the CV's own language (tech names as-is); **return ONLY raw
    JSON**. Seconds, not minutes; strict timeout. No cache rule (unlike
    #12) — every call is one model request.
- - Save path (mirror #12): validate against Pydantic → structure guard
-   (no duplicate ids; removals/new ids only when the prompt asks for them;
-   kept ids stay in source order) → locked-section
-  check (contact, education, certifications deep-equal the source) → code
-  wins on `updatedAt`/`lastExtractedAt` → reassign `cv` or `cv_fr`
-  (JSONB: full reassign, never in-place mutation) → commit.
-- Response `200`: `{ "aiUsed": true, cv, cvFr }` — both documents back
+  - Save path (mirror #12): validate against Pydantic → structure guard
+    (no duplicate ids; removals/new ids only when the prompt asks for them;
+    kept ids stay in source order; kept entries keep employer, dates, title
+    and project name/links) → locked-section check (contact, education,
+    certifications deep-equal the source) → code wins on `updatedAt` →
+    reassign `cv` or `cv_fr` (JSONB: full reassign, never in-place) → commit.
+- Response `200`: `{ cv, cvFr }` — both documents back
   (one unchanged), client adopts. **No keywords in the body**: requirements
   don't change, so the client's live scan re-checks the new CV text against
   the stored `job.keywords` (chips flip on their own).
@@ -809,6 +810,7 @@ only the storage behind them changes.
 | 10 | DELETE | `/api/jobs/{id}` | no | Home |
 | 11 | POST | `/api/jobs/{id}/integrate-missing` | **yes** (failure → 503, nothing changed) | Workspace |
 | 12 | POST | `/api/jobs/{id}/translate` | **yes** (cache reuse = 200; failure → 503) | Workspace |
+| 13 | GET | `/api/jobs/ai-progress/{request_id}` | no (in-memory progress poll) | New CV / Workspace |
 
 ### Build order (agreed 2026-11-10; COMPLETED — kept as history)
 
@@ -819,7 +821,8 @@ lost `{lang}`, profiles table got `id='master'` PK, jobs gained `cv_fr`,
 `PATCH`/`PUT cv` got `language`, `JobCard` got `hasFr`).
 
 **Step 3 — AI wiring.** ✅ done 2026-11-17, then revised 2026-11-22:
-1. `app/core/ai.py` — `call(prompt) -> str`, 20 s cap, raises `AIError`
+1. `app/core/ai.py` — `call(prompt, request_id) -> str`, 10 s per model /
+   60 s total across free candidates, raises `AIError`
    with a short provider reason (timeout / quota / busy / key) ✅
 2. ~~#4 extract-intelligence~~ — **deleted 2026-11-22** with `aiIntelligence`
 3. #6 `generate_job()` — ✅ AI-required: generates CV **and** `keywords`,
@@ -862,7 +865,7 @@ frontend sends a UUID, polls every 600 ms while the call is in flight, and
 shows "Trying Gemini flash-lite / Groq 120B failed — AI is busy right now"
 so the user sees which free model is running and why ones failed.
 
-**The one `200 aiUsed:false` case:** translate's cache rule — `cv_fr`
+**The one `200 {cached:true}` case:** translate's cache rule — `cv_fr`
 exists and no `force` → the saved copy is returned with zero model calls.
 That's a cache hit (quota rule), not a failure, and it is NOT to be
 removed.

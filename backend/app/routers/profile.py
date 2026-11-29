@@ -8,9 +8,8 @@
 keywords now come from #6's model at job creation, so the profile page
 needs no AI call at all.)
 
-Business logic goes in the endpoint bodies or small helper functions in this
-file; this router is where jobs routers will be added as siblings later
-(app/routers/jobs.py).
+Business logic goes in the endpoint bodies or small helper functions here;
+the job endpoints live alongside this router in `app/routers/job.py`.
 """
 from datetime import datetime, timezone
 
