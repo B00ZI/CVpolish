@@ -630,8 +630,7 @@ def translate_job(
             "\"Casablanca, Maroc\").\n"
             "2. Keep EXACTLY as they are: every \"id\" value; urls, emails "
             "and phone numbers; tech/product names (React, Next.js, Docker, "
-            "PostgreSQL...); and the machine timestamps updatedAt and "
-            "lastExtractedAt.\n"
+            "PostgreSQL...); and the machine timestamp updatedAt.\n"
             "3. Keep the JSON structure identical — same keys, same nesting, "
             "same entries in the same order. Never drop, add or reorder "
             "anything.\n"
@@ -644,16 +643,19 @@ def translate_job(
         translated = MasterProfileResponse(**raw)  # shape must survive
         data = translated.model_dump()
 
-        # Structure guard: ids are never translated, so the id lists must be
-        # identical — catches empty/crippled replies before they get stored.
-        if [e.get("id") for e in source.get("experience", [])] != [
-            e.get("id") for e in data.get("experience", [])
-        ]:
-            raise ValueError("experience structure changed")
-        if [p.get("id") for p in source.get("projects", [])] != [
-            p.get("id") for p in data.get("projects", [])
-        ]:
-            raise ValueError("projects structure changed")
+        # Structure guard: ids, entry order and the exact skill multiset are
+        # never translated — a crippled reply must not silently lose data.
+        for key in (
+            "experience", "projects", "skillGroups", "education", "certifications"
+        ):
+            src_ids = [x.get("id") for x in (source.get(key) or [])]
+            out_ids = [x.get("id") for x in (data.get(key) or [])]
+            if src_ids != out_ids:
+                raise ValueError(f"{key} structure changed")
+        validate_skill_groups(data.get("skillGroups"), source.get("skillGroups", []))
+        for key in ("phone", "email", "github", "linkedin", "portfolio"):
+            if (source.get("contact") or {}).get(key) != (data.get("contact") or {}).get(key):
+                raise ValueError(f"contact {key} changed")
 
         # Code wins on machine fields — never trust the model with them.
         data["updatedAt"] = source.get("updatedAt")
