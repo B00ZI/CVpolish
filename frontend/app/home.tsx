@@ -24,7 +24,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { JobCard, MasterProfile } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { profileCompleteness } from "@/lib/completeness";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TopBar } from "@/components/top-bar";
@@ -216,26 +215,6 @@ export function Home() {
                     {formatDate(job.createdAt)}
                   </span>
                   <div className="relative flex items-center gap-1.5">
-                    {/* AI status — appears once the server's JobCard
-                        carries aiUsed (it doesn't yet). */}
-                    {job.aiUsed !== undefined ? (
-                      <Badge
-                        variant="outline"
-                        title={
-                          job.aiUsed
-                            ? "AI tailored this CV"
-                            : "Fallback — profile copied as-is"
-                        }
-                        className={cn(
-                          "px-1.5 text-[11px]",
-                          job.aiUsed
-                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-400"
-                            : "border-red-300 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-400",
-                        )}
-                      >
-                        {job.aiUsed ? "AI" : "No AI"}
-                      </Badge>
-                    ) : null}
                     <Badge
                       variant="outline"
                       className="px-1.5 text-[11px] text-muted-foreground"

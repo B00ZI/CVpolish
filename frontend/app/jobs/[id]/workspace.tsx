@@ -9,7 +9,6 @@ import {
   Printer,
   RotateCcw,
   Sparkles,
-  TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -230,7 +229,7 @@ export function Workspace({ jobId }: { jobId: string }) {
         prev ? { ...prev, cvFr: r.cvFr, language: r.language } : prev,
       );
       if (r.language === "fr" && r.cvFr) setProfile(r.cvFr);
-      if (r.aiUsed) {
+      if (!r.cached) {
         markUpdated();
         toast.success("French version ready", {
           description:
@@ -554,7 +553,6 @@ export function Workspace({ jobId }: { jobId: string }) {
           <aside className="flex flex-col gap-3 print:hidden lg:h-full lg:min-h-0 lg:pr-2">
             <div className="shrink-0">
               <ScoreCard
-                aiUsed={job.aiUsed ?? false}
                 matchedCount={matchedLive.length}
                 missingCount={missingLive.length}
                 optionalCount={optionalMissing.length}
@@ -884,13 +882,11 @@ function ApplicationNotesCard({ notes }: { notes: string[] }) {
 // ===== Score card — pinned above the scrolling keyword lists =====
 
 function ScoreCard({
-  aiUsed,
   matchedCount,
   missingCount,
   optionalCount,
   score,
 }: {
-  aiUsed: boolean;
   matchedCount: number;
   missingCount: number;
   optionalCount: number;
@@ -908,12 +904,8 @@ function ScoreCard({
           </p>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-foreground">
-          {aiUsed ? (
-            <Sparkles className="h-3.5 w-3.5" />
-          ) : (
-            <TriangleAlert className="h-3.5 w-3.5" />
-          )}
-          {aiUsed ? "AI tailored" : "No AI"}
+          <Sparkles className="h-3.5 w-3.5" />
+          AI tailored
         </span>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">

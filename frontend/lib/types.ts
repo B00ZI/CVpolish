@@ -105,9 +105,6 @@ export interface Job {
   /** Non-skill requirements from the JD (years, location, language, links).
    *  Display only — never part of the CV and never scored. */
   applicationNotes: string[];
-  /** true = AI generated this CV. #6 is AI-required, so always true today;
-   *  kept so the UI can tell the story (and for a possible future non-AI path). */
-  aiUsed?: boolean;
 }
 
 /** Light card list from GET /api/jobs — never ships cv/description/keywords;
@@ -123,21 +120,17 @@ export interface JobCard {
   matchedCount: number;         // required keywords found in cv
   missingCount: number;         // required keywords absent from cv
   fileName?: string | null;
-  /** AI used when this CV was created. The server's JobCard does NOT send
-   *  it yet — the home badge lights up automatically once it does. */
-  aiUsed?: boolean;
 }
 
 // ===== API response bodies (small, adopt-as-is) =====
 
 export interface TranslateResponse {
-  aiUsed: boolean;
+  cached: boolean;              // saved cvFr reused — zero model calls
   cvFr: MasterProfile | null;
   language: Language;
 }
 
 export interface IntegrateResponse {
-  aiUsed: boolean;
   cv: MasterProfile;
   cvFr: MasterProfile | null;
 }
