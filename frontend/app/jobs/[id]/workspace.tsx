@@ -51,8 +51,6 @@ interface AnalysisBlockProps {
   onQuickAdd: (kw: string, categoryId: string) => void;
   onNavigate: (targetId: string) => void;
   onHighlight: (kw: Keyword) => void;
-  autofitting: boolean;
-  onAutoFit: (prompt: string) => void;
 }
 
 export function Workspace({ jobId }: { jobId: string }) {
@@ -634,7 +632,7 @@ export function Workspace({ jobId }: { jobId: string }) {
               />
             </div>
 
-            <div className="panel-scroll min-h-0 space-y-4 lg:flex-1 lg:overflow-y-auto lg:pr-2.5">
+            <div className="panel-scroll min-h-0 space-y-4 lg:flex-1 lg:overflow-y-auto">
               <AnalysisBlock
                 matchedLive={matchedLive}
                 missingLive={missingLive}
@@ -645,13 +643,11 @@ export function Workspace({ jobId }: { jobId: string }) {
                 onQuickAdd={quickAdd}
                 onNavigate={navigate}
                 onHighlight={highlight}
-                  autofitting={autofitting}
-                  onAutoFit={autoFit}
-                />
-                {job.applicationNotes?.length ? (
-                  <ApplicationNotesCard notes={job.applicationNotes} />
-                ) : null}
-              </div>
+              />
+              {job.applicationNotes?.length ? (
+                <ApplicationNotesCard notes={job.applicationNotes} />
+              ) : null}
+            </div>
 
             {restorable.length > 0 ? (
               <div className="shrink-0">
@@ -688,18 +684,12 @@ export function Workspace({ jobId }: { jobId: string }) {
               </div>
             ) : null}
 
-            {/* Always-visible finish bar */}
-            <div className="shrink-0 border-t border-border bg-background pt-3">
-              <Button onClick={printCv} className="w-full">
-                <Printer className="h-4 w-4" />
-                Print / Save as PDF
-              </Button>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Click any line to edit. Hover an entry or bullet to remove it
-                (your profile keeps everything). When you&apos;re happy, print
-                above.
-              </p>
-            </div>
+            {/* Pinned action bar: AI edit above Print, both always visible */}
+            <ActionBar
+              autofitting={autofitting}
+              onAutoFit={autoFit}
+              onPrint={printCv}
+            />
           </aside>
 
           {/* ===== Right: the live CV — scrolls independently; padding keeps
@@ -925,21 +915,26 @@ function FileChip({
  *  keyword score. */
 function ApplicationNotesCard({ notes }: { notes: string[] }) {
   return (
-    <div className="rounded-xl border border-border bg-card px-5 py-4 print:hidden">
-      <p className="text-[13px] font-medium">Application notes</p>
-      <p className="mt-0.5 text-[11px] text-muted-foreground">
-        Other requirements from the posting — not skills.
-      </p>
-      <ul className="mt-3 space-y-1.5">
-        {notes.map((note, i) => (
-          <li
-            key={`${i}-${note}`}
-            className="rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[13px] leading-snug text-foreground"
-          >
-            {note}
-          </li>
-        ))}
-      </ul>
+    <div className="rounded-xl border border-border bg-card print:hidden">
+      <CollapsibleSection
+        title="Application notes"
+        count={notes.length}
+        tone="neutral"
+      >
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Other requirements from the posting — not skills.
+        </p>
+        <ul className="mt-3 space-y-1.5">
+          {notes.map((note, i) => (
+            <li
+              key={`${i}-${note}`}
+              className="rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[13px] leading-snug text-foreground"
+            >
+              {note}
+            </li>
+          ))}
+        </ul>
+      </CollapsibleSection>
     </div>
   );
 }
@@ -1069,16 +1064,43 @@ function ScoreCard({
   );
 }
 
-/** Collapsible keyword group. The count stays visible when closed so the
- *  header tells you what's inside; only the "Missing" group opens by default. */
-function KeywordGroup({
+type CountTone = "green" | "red" | "orange" | "neutral";
+
+const countTones: Record<CountTone, string> = {
+  green:
+    "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",
+  red: "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300",
+  orange:
+    "border-orange-200 bg-orange-50 text-orange-800 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300",
+  neutral: "border-border bg-muted/50 text-muted-foreground",
+};
+
+/** Count pill — colored to match the group's chips. */
+function CountBadge({ count, tone }: { count: number; tone: CountTone }) {
+  return (
+    <span
+      className={cn(
+        "ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums",
+        countTones[tone],
+      )}
+    >
+      {count}
+    </span>
+  );
+}
+
+/** Collapsible section with a count that stays visible when closed, so the
+ *  header tells you what's inside. Only "Missing" opens by default. */
+function CollapsibleSection({
   title,
   count,
+  tone,
   defaultOpen = false,
   children,
 }: {
   title: string;
   count: number;
+  tone: CountTone;
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
@@ -1098,9 +1120,7 @@ function KeywordGroup({
           )}
         />
         <span className="text-[15px] font-medium">{title}</span>
-        <span className="ml-auto rounded-full border border-border px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-          {count}
-        </span>
+        <CountBadge count={count} tone={tone} />
       </button>
       {open ? children : null}
     </section>
@@ -1117,8 +1137,6 @@ function AnalysisBlock({
   onQuickAdd,
   onNavigate,
   onHighlight,
-  autofitting,
-  onAutoFit,
 }: AnalysisBlockProps) {
   return (
     <div className="rounded-xl border border-border bg-card">
@@ -1129,9 +1147,10 @@ function AnalysisBlock({
         </p>
       </div>
       <div className="divide-y divide-border">
-        <KeywordGroup
+        <CollapsibleSection
           title="You already have"
           count={matchedLive.length + optionalFound.length}
+          tone="green"
         >
           {matchedLive.length === 0 && optionalFound.length === 0 ? (
             <p className="mt-1 text-[13px] text-muted-foreground">
@@ -1153,12 +1172,13 @@ function AnalysisBlock({
               ))}
             </div>
           )}
-        </KeywordGroup>
+        </CollapsibleSection>
 
         {/* Missing (required only — these drive the score): open by default */}
-        <KeywordGroup
+        <CollapsibleSection
           title="Missing from your data"
           count={missingLive.length}
+          tone="red"
           defaultOpen
         >
           {missingLive.length === 0 ? (
@@ -1187,11 +1207,15 @@ function AnalysisBlock({
               </div>
             </>
           )}
-        </KeywordGroup>
+        </CollapsibleSection>
 
         {/* Optional (nice-to-have) — same actions as missing, orange, no score */}
         {optionalMissing.length > 0 ? (
-          <KeywordGroup title="Nice to have" count={optionalMissing.length}>
+          <CollapsibleSection
+            title="Nice to have"
+            count={optionalMissing.length}
+            tone="orange"
+          >
             <p className="mt-1 text-[13px] text-muted-foreground">
               Listed as optional in the job post — they don&apos;t affect your
               score.
@@ -1209,59 +1233,44 @@ function AnalysisBlock({
                 />
               ))}
             </div>
-          </KeywordGroup>
+          </CollapsibleSection>
         ) : null}
       </div>
-
-      {/* Always available: the AI editor changes any part of the CV. */}
-      <AiEditorBox autofitting={autofitting} onAutoFit={onAutoFit} />
     </div>
   );
 }
 
-/** Free-text editor for ANY CV change — copy, projects, skills or keywords.
- *  The prompt goes straight to the AI, no keyword gaps required. */
-function AiEditorBox({
+/** Pinned bottom bar of the left panel. "Polish with AI" sits above Print;
+ *  opening it expands the prompt in place, with Print still below it. */
+function ActionBar({
   autofitting,
   onAutoFit,
+  onPrint,
 }: {
   autofitting: boolean;
   onAutoFit: (prompt: string) => void;
+  onPrint: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
 
   return (
-    <div className="border-t border-border bg-muted/25 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+    <div className="shrink-0 border-t border-border bg-background pt-3">
+      {open ? (
+        <div className="mb-2 rounded-lg border border-border bg-muted/25 p-3">
           <p className="text-[13px] font-medium">AI Editor</p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
             Edit summary, experience &amp; projects, or add missing keywords
           </p>
-        </div>
-        {!open ? (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setOpen(true)}
-            className="shrink-0"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-            Polish with AI
-          </Button>
-        ) : null}
-      </div>
-      {open ? (
-        <div className="mt-3 space-y-2">
           <Textarea
             autoFocus
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Describe what to edit or which keywords to add…"
+            className="mt-2"
           />
-          <div className="flex items-center gap-2">
+          <div className="mt-2 flex gap-2">
             <Button
               type="button"
               size="sm"
@@ -1292,6 +1301,29 @@ function AiEditorBox({
           </div>
         </div>
       ) : null}
+      {!open ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={() => setOpen(true)}
+        >
+          <Sparkles className="h-4 w-4 text-blue-600" />
+          Polish with AI
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        onClick={onPrint}
+        className={cn("w-full", !open && "mt-2")}
+      >
+        <Printer className="h-4 w-4" />
+        Print / Save as PDF
+      </Button>
+      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+        Click any line to edit. Hover an entry or bullet to remove it (your
+        profile keeps everything).
+      </p>
     </div>
   );
 }
