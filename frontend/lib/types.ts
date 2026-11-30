@@ -105,6 +105,9 @@ export interface Job {
   /** Non-skill requirements from the JD (years, location, language, links).
    *  Display only — never part of the CV and never scored. */
   applicationNotes: string[];
+  /** 200-300 word AI draft from create ("" for old rows). Editable; the
+   *  workspace shows it under the CV and can refresh it with an AI call. */
+  motivationLetter: string;
   /** Free-model attempts from creation (display only). */
   aiEvents: AiEvent[];
 }
@@ -136,6 +139,11 @@ export interface TranslateResponse {
 export interface IntegrateResponse {
   cv: MasterProfile;
   cvFr: MasterProfile | null;
+  aiEvents: AiEvent[];
+}
+
+export interface MotivationLetterResponse {
+  motivationLetter: string;
   aiEvents: AiEvent[];
 }
 

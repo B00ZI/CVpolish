@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
+  Copy,
   FileText,
   Loader2,
   Printer,
@@ -25,6 +26,7 @@ import {
   integrateJob,
   patchJob,
   putCv,
+  refreshMotivationLetter,
   translateJob,
 } from "@/lib/jobs-store";
 import { AiActivity, type AiActivityState } from "@/components/ai-activity";
@@ -62,6 +64,7 @@ export function Workspace({ jobId }: { jobId: string }) {
   const [master, setMaster] = useState<MasterProfile | null>(null);
   const [autofitting, setAutofitting] = useState(false);
   const [translating, setTranslating] = useState(false);
+  const [refreshingLetter, setRefreshingLetter] = useState(false);
   // Floating AI status card (loading → outcome + which free models were
   // tried). Only for actions started in this session — never restored.
   const [aiActivity, setAiActivity] = useState<AiActivityState | null>(null);
@@ -70,6 +73,10 @@ export function Workspace({ jobId }: { jobId: string }) {
   // Debounced PUT of the edited CV document (inline edits + quick add).
   const saveTimer = useRef<number | null>(null);
   const pendingSave = useRef<{ doc: MasterProfile; lang: Language } | null>(null);
+  // Debounced PATCH of manual motivation-letter edits.
+  const letterTimer = useRef<number | null>(null);
+  const pendingLetter = useRef<string | null>(null);
+  const letterInflight = useRef<Promise<void> | null>(null);
 
   /** Push the latest pending edit to the server (if any). AI actions await
    *  this first so they never read a stale document. */
@@ -94,10 +101,38 @@ export function Workspace({ jobId }: { jobId: string }) {
     saveTimer.current = window.setTimeout(() => void flushSave(), 700);
   }
 
+  function flushLetter(): Promise<void> {
+    if (letterTimer.current) {
+      clearTimeout(letterTimer.current);
+      letterTimer.current = null;
+    }
+    const text = pendingLetter.current;
+    if (text === null) return Promise.resolve();
+    pendingLetter.current = null;
+    const p = patchJob(jobId, { motivationLetter: text })
+      .then(() => undefined)
+      .catch((e) => {
+        toast.error("Couldn't save the letter", { description: errMsg(e) });
+      });
+    letterInflight.current = p;
+    return p.finally(() => {
+      if (letterInflight.current === p) letterInflight.current = null;
+    });
+  }
+
+  function updateLetter(text: string) {
+    if (!job) return;
+    setJob((prev) => (prev ? { ...prev, motivationLetter: text } : prev));
+    pendingLetter.current = text;
+    if (letterTimer.current) clearTimeout(letterTimer.current);
+    letterTimer.current = window.setTimeout(() => void flushLetter(), 700);
+  }
+
   useEffect(() => {
     return () => {
       if (hitTimer.current) clearTimeout(hitTimer.current);
       void flushSave(); // don't lose the last edit on navigate-away
+      void flushLetter();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -249,6 +284,44 @@ export function Workspace({ jobId }: { jobId: string }) {
       });
     } finally {
       setTranslating(false);
+    }
+  }
+
+  /** Refresh letter (explicit) → POST motivation-letter. Reads the latest
+   *  saved CV. Any pending manual letter edit is flushed first so an older
+   *  PATCH can never land after the refreshed letter. Failure keeps the
+   *  letter untouched. */
+  async function refreshLetter() {
+    if (refreshingLetter || !job) return;
+    setRefreshingLetter(true);
+    setAiActivity({
+      phase: "loading",
+      title: "Writing your motivation letter…",
+      detail: "Free models can take a minute.",
+    });
+    try {
+      await flushLetter();
+      if (letterInflight.current) await letterInflight.current;
+      await flushSave(); // the letter is based on the latest CV edits
+      const r = await refreshMotivationLetter(job.id);
+      setJob((prev) =>
+        prev ? { ...prev, motivationLetter: r.motivationLetter } : prev,
+      );
+      setAiActivity({
+        phase: "success",
+        title: "Motivation letter ready",
+        detail: "Saved under your CV — edit or copy it any time.",
+        events: r.aiEvents ?? [],
+      });
+    } catch (e) {
+      setAiActivity({
+        phase: "error",
+        title: "Couldn't write the letter",
+        detail: errMsg(e),
+        events: e instanceof ApiError ? e.events : [],
+      });
+    } finally {
+      setRefreshingLetter(false);
     }
   }
 
@@ -646,6 +719,12 @@ export function Workspace({ jobId }: { jobId: string }) {
                   job={job}
                   onEditProfile={updateProfile}
                 />
+                <MotivationLetterCard
+                  letter={job.motivationLetter ?? ""}
+                  refreshing={refreshingLetter}
+                  onChange={updateLetter}
+                  onRefresh={refreshLetter}
+                />
               </div>
             </div>
 
@@ -861,6 +940,81 @@ function ApplicationNotesCard({ notes }: { notes: string[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+// ===== Motivation letter — under the CV, screen only, editable + copyable =====
+
+function MotivationLetterCard({
+  letter,
+  refreshing,
+  onChange,
+  onRefresh,
+}: {
+  letter: string;
+  refreshing: boolean;
+  onChange: (text: string) => void;
+  onRefresh: () => void;
+}) {
+  const words = letter.trim() ? letter.trim().split(/\s+/).length : 0;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(letter);
+      toast.success("Letter copied");
+    } catch {
+      toast.error("Couldn't copy the letter");
+    }
+  }
+
+  return (
+    <section className="mt-6 w-full rounded-xl border border-border bg-card px-5 py-4 print:hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[13px] font-medium">Motivation letter</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {words > 0
+              ? `${words} words · edit it freely, changes save automatically`
+              : "No letter saved yet — refresh to write one from this CV."}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={copy}
+            disabled={!letter.trim()}
+          >
+            <Copy className="h-3.5 w-3.5" />
+            Copy
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRefresh}
+            disabled={refreshing}
+          >
+            {refreshing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {refreshing ? "Refreshing…" : "Refresh letter"}
+          </Button>
+        </div>
+      </div>
+      <Textarea
+        value={letter}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={refreshing}
+        rows={12}
+        spellCheck
+        placeholder="No letter yet — click Refresh letter to write one from this CV, or type your own."
+        className="mt-3 min-h-56 resize-y text-[13px] leading-relaxed"
+      />
+    </section>
   );
 }
 

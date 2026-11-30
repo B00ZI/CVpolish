@@ -9,6 +9,7 @@ import type {
   JobCard,
   Language,
   MasterProfile,
+  MotivationLetterResponse,
   TranslateResponse,
 } from "./types";
 
@@ -37,7 +38,12 @@ export function deleteJob(id: string): Promise<void> {
 /** Rename title / fileName / flip active language — send only what changed. */
 export function patchJob(
   id: string,
-  patch: { title?: string; fileName?: string; language?: Language },
+  patch: {
+    title?: string;
+    fileName?: string;
+    language?: Language;
+    motivationLetter?: string;
+  },
 ): Promise<Job> {
   return api<Job>(`/api/jobs/${id}`, { method: "PATCH", json: patch });
 }
@@ -61,6 +67,17 @@ export function translateJob(id: string): Promise<TranslateResponse> {
   return api<TranslateResponse>(`/api/jobs/${id}/translate`, {
     method: "POST",
     json: { target: "fr" },
+    timeoutMs: 70_000,
+  });
+}
+
+/** Explicit "Refresh letter" — AI rewrites the motivation letter from the
+ *  current saved CV + JD. Failure is a 503 (letter unchanged). */
+export function refreshMotivationLetter(
+  id: string,
+): Promise<MotivationLetterResponse> {
+  return api<MotivationLetterResponse>(`/api/jobs/${id}/motivation-letter`, {
+    method: "POST",
     timeoutMs: 70_000,
   });
 }
