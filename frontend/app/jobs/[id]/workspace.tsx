@@ -9,7 +9,6 @@ import {
   FileText,
   Loader2,
   Printer,
-  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +35,12 @@ import { ApiError, errMsg } from "@/lib/api";
 import { defaultCvFileName } from "@/lib/filename";
 import { analyzeKeywords, cvText, type ScanResult } from "@/lib/cv-text";
 import { CvPreview } from "./cv-preview";
+
+type RestorableEntry = {
+  id: string;
+  label: string;
+  kind: "experience" | "project";
+};
 
 interface AnalysisBlockProps {
   /** Required keywords present on the CV right now (live scan, 0 API). */
@@ -360,8 +365,8 @@ export function Workspace({ jobId }: { jobId: string }) {
   }));
 
   // Real profile entries missing from the CV currently shown — the source
-  // for the "Restore from profile" menu after a removal.
-  const restorable = useMemo(() => {
+  // for the collapsed "Not included by AI" card after a removal.
+  const restorable = useMemo<RestorableEntry[]>(() => {
     if (!master || !profile) return [];
     const expIds = new Set(profile.experience.map((e) => e.id));
     const prjIds = new Set(profile.projects.map((p) => p.id));
@@ -506,11 +511,7 @@ export function Workspace({ jobId }: { jobId: string }) {
   }
 
   /** Bring a real profile entry back into the ACTIVE CV only. */
-  function restoreEntry(entry: {
-    id: string;
-    label: string;
-    kind: "experience" | "project";
-  }) {
+  function restoreEntry(entry: RestorableEntry) {
     if (!master) return;
     if (entry.kind === "experience") {
       const found = master.experience.find((e) => e.id === entry.id);
@@ -647,42 +648,8 @@ export function Workspace({ jobId }: { jobId: string }) {
               {job.applicationNotes?.length ? (
                 <ApplicationNotesCard notes={job.applicationNotes} />
               ) : null}
+              <RestorableCard entries={restorable} onRestore={restoreEntry} />
             </div>
-
-            {restorable.length > 0 ? (
-              <div className="shrink-0">
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Restore from profile ({restorable.length})
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="w-80 space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      Add a real entry back to this CV only — your profile is
-                      untouched.
-                    </p>
-                    {restorable.map((r) => (
-                      <button
-                        key={`${r.kind}-${r.id}`}
-                        type="button"
-                        onClick={() => restoreEntry(r)}
-                        className="block w-full truncate rounded-md border border-border px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted"
-                      >
-                        {r.kind === "experience" ? "Experience" : "Project"} —{" "}
-                        {r.label}
-                      </button>
-                    ))}
-                  </PopoverContent>
-                </Popover>
-              </div>
-            ) : null}
 
             {/* Pinned action bar: AI edit above Print, both always visible */}
             <ActionBar
@@ -939,6 +906,63 @@ function ApplicationNotesCard({ notes }: { notes: string[] }) {
   );
 }
 
+/** Profile entries the AI left out of this CV. Hidden entirely when empty,
+ *  collapsed by default so it never adds noise to the scan. */
+function RestorableCard({
+  entries,
+  onRestore,
+}: {
+  entries: RestorableEntry[];
+  onRestore: (entry: RestorableEntry) => void;
+}) {
+  if (entries.length === 0) return null;
+  const kinds = new Set(entries.map((e) => e.kind));
+  const noun =
+    kinds.size === 1
+      ? `${entries.length} ${entries[0].kind}${entries.length === 1 ? "" : "s"}`
+      : `${entries.length} entries`;
+
+  return (
+    <div className="rounded-xl border border-border bg-card print:hidden">
+      <CollapsibleSection
+        title={`${noun} not included by AI`}
+        count={entries.length}
+        tone="neutral"
+      >
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Left out of this CV — your profile keeps them.
+        </p>
+        <ul className="mt-3 space-y-2">
+          {entries.map((e) => (
+            <li
+              key={`${e.kind}-${e.id}`}
+              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-medium">
+                  {e.kind === "experience" ? "Experience" : "Project"} — {e.label}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Filtered out by AI for this job
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => onRestore(e)}
+              >
+                Restore
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </CollapsibleSection>
+    </div>
+  );
+}
+
 // ===== Motivation letter — under the CV, screen only, editable + copyable =====
 
 function MotivationLetterCard({
@@ -1075,12 +1099,13 @@ const countTones: Record<CountTone, string> = {
   neutral: "border-border bg-muted/50 text-muted-foreground",
 };
 
-/** Count pill — colored to match the group's chips. */
+/** Count pill — colored to match the group's chips, fixed width so every
+ *  header lines up regardless of whether the count is one digit or two. */
 function CountBadge({ count, tone }: { count: number; tone: CountTone }) {
   return (
     <span
       className={cn(
-        "ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums",
+        "ml-auto inline-flex min-w-6 items-center justify-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
         countTones[tone],
       )}
     >
