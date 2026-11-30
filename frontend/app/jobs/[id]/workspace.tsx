@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
+  ChevronDown,
   Copy,
   FileText,
   Loader2,
@@ -1068,6 +1069,44 @@ function ScoreCard({
   );
 }
 
+/** Collapsible keyword group. The count stays visible when closed so the
+ *  header tells you what's inside; only the "Missing" group opens by default. */
+function KeywordGroup({
+  title,
+  count,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  count: number;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="px-5 py-4">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 text-left"
+      >
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200",
+            !open && "-rotate-90",
+          )}
+        />
+        <span className="text-[15px] font-medium">{title}</span>
+        <span className="ml-auto rounded-full border border-border px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+          {count}
+        </span>
+      </button>
+      {open ? children : null}
+    </section>
+  );
+}
+
 function AnalysisBlock({
   matchedLive,
   missingLive,
@@ -1090,51 +1129,79 @@ function AnalysisBlock({
         </p>
       </div>
       <div className="divide-y divide-border">
-        {/* Matched */}
-        <section className="px-5 py-4">
-        <h2 className="text-[15px] font-medium">You already have</h2>
-        {matchedLive.length === 0 && optionalFound.length === 0 ? (
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            None of your keywords appear in this description — paste the full
-            requirements section?
-          </p>
-        ) : (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {matchedLive.map((kw) => (
-              <MatchedChip key={kw.term} kw={kw} onHighlight={onHighlight} />
-            ))}
-            {optionalFound.map((kw) => (
-              <MatchedChip
-                key={`optional-${kw.term}`}
-                kw={kw}
-                optional
-                onHighlight={onHighlight}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Missing (required only — these drive the score) */}
-      <section className="px-5 py-4">
-        <h2 className="text-[15px] font-medium">Missing from your data</h2>
-        {missingLive.length === 0 ? (
-          <p className="mt-1 flex items-center gap-1.5 text-[13px] text-emerald-700 dark:text-emerald-400">
-            <Check className="h-3 w-3" />
-            You cover every required keyword this job lists.
-          </p>
-        ) : (
-          <>
+        <KeywordGroup
+          title="You already have"
+          count={matchedLive.length + optionalFound.length}
+        >
+          {matchedLive.length === 0 && optionalFound.length === 0 ? (
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Type it in the CV and it turns green on its own — or use one of
-              the actions below.
+              None of your keywords appear in this description — paste the full
+              requirements section?
+            </p>
+          ) : (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {matchedLive.map((kw) => (
+                <MatchedChip key={kw.term} kw={kw} onHighlight={onHighlight} />
+              ))}
+              {optionalFound.map((kw) => (
+                <MatchedChip
+                  key={`optional-${kw.term}`}
+                  kw={kw}
+                  optional
+                  onHighlight={onHighlight}
+                />
+              ))}
+            </div>
+          )}
+        </KeywordGroup>
+
+        {/* Missing (required only — these drive the score): open by default */}
+        <KeywordGroup
+          title="Missing from your data"
+          count={missingLive.length}
+          defaultOpen
+        >
+          {missingLive.length === 0 ? (
+            <p className="mt-1 flex items-center gap-1.5 text-[13px] text-emerald-700 dark:text-emerald-400">
+              <Check className="h-3 w-3" />
+              You cover every required keyword this job lists.
+            </p>
+          ) : (
+            <>
+              <p className="mt-1 text-[13px] text-muted-foreground">
+                Type it in the CV and it turns green on its own — or use one of
+                the actions below.
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {missingLive.map((kw) => (
+                  <KeywordChip
+                    key={kw.term}
+                    kw={kw}
+                    tone="red"
+                    targets={targets}
+                    categories={categories}
+                    onQuickAdd={(catId) => onQuickAdd(kw.term, catId)}
+                    onNavigate={(targetId) => onNavigate(targetId)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </KeywordGroup>
+
+        {/* Optional (nice-to-have) — same actions as missing, orange, no score */}
+        {optionalMissing.length > 0 ? (
+          <KeywordGroup title="Nice to have" count={optionalMissing.length}>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              Listed as optional in the job post — they don&apos;t affect your
+              score.
             </p>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {missingLive.map((kw) => (
+              {optionalMissing.map((kw) => (
                 <KeywordChip
                   key={kw.term}
                   kw={kw}
-                  tone="red"
+                  tone="orange"
                   targets={targets}
                   categories={categories}
                   onQuickAdd={(catId) => onQuickAdd(kw.term, catId)}
@@ -1142,33 +1209,8 @@ function AnalysisBlock({
                 />
               ))}
             </div>
-          </>
-        )}
-      </section>
-
-      {/* Optional (nice-to-have) — same actions as missing, orange, no score */}
-      {optionalMissing.length > 0 ? (
-        <section className="px-5 py-4">
-          <h2 className="text-[15px] font-medium">Nice to have</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            Listed as optional in the job post — they don&apos;t affect your
-            score.
-          </p>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {optionalMissing.map((kw) => (
-              <KeywordChip
-                key={kw.term}
-                kw={kw}
-                tone="orange"
-                targets={targets}
-                categories={categories}
-                onQuickAdd={(catId) => onQuickAdd(kw.term, catId)}
-                onNavigate={(targetId) => onNavigate(targetId)}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
+          </KeywordGroup>
+        ) : null}
       </div>
 
       {/* Always available: the AI editor changes any part of the CV. */}
