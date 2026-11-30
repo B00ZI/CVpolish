@@ -176,7 +176,7 @@ def clean_application_notes(raw) -> list[str]:
         s = " ".join(item.split())
         if s and s not in out:
             out.append(s)
-        if len(out) == 6:
+        if len(out) == 8:
             break
     return out
 
@@ -329,7 +329,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "bullet so ATS matching finds it. Never insert unsupported "
         "skills into the CV. Weave special JD codes/phrases in "
         "naturally without meta-phrasing like \"Mentioning X\".\n"
-        "7. application_notes: 3-4 concise strings for years of "
+        "7. application_notes: concise strings for years of "
         "experience, location/remote mode, language expectations, or "
         "application/link/code instructions.\n"
         "8. company: only if explicitly named in the JD; otherwise "
