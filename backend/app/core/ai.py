@@ -19,25 +19,13 @@ CANDIDATES = [
 PER_MODEL_SECONDS = 10
 TOTAL_SECONDS = 60
 
-AI_PROGRESS: dict[str, list[dict]] = {}
-
-
-def _progress(request_id, provider, status, reason=None):
-    if not request_id:
-        return
-    if len(AI_PROGRESS) > 50 and request_id not in AI_PROGRESS:
-        AI_PROGRESS.pop(next(iter(AI_PROGRESS)), None)
-    AI_PROGRESS.setdefault(request_id, []).append(
-        {"provider": provider, "status": status, "reason": reason}
-    )
-
-
-def get_progress(request_id: str) -> list[dict]:
-    return list(AI_PROGRESS.get(request_id, []))
-
-
 class AIError(Exception):
-    """The AI call failed. Its message is a short, user-safe reason."""
+    """The AI call failed. Its message is a short, user-safe reason;
+    `events` is the full list of providers tried, returned in the 503."""
+
+    def __init__(self, message, events=None):
+        super().__init__(message)
+        self.events = events or []
 
 
 def _reason(e: Exception) -> str:
@@ -103,11 +91,12 @@ def _call_openai(prompt, key, base_url, model, seconds):
     return text
 
 
-def call(prompt, request_id=None) -> str:
+def call(prompt) -> tuple[str, list[dict]]:
+    """Try each free model in order; return (json_text, events). On total
+    failure raise AIError with the same events attached for the 503 body."""
     deadline = time.monotonic() + TOTAL_SECONDS
     failures = []
-    if request_id:
-        AI_PROGRESS[request_id] = []
+    events: list[dict] = []
 
     for name, kind, key, model, base_url in CANDIDATES:
         if not key:
@@ -116,7 +105,6 @@ def call(prompt, request_id=None) -> str:
         if remaining <= 0:
             break
         seconds = min(PER_MODEL_SECONDS, max(1, int(remaining)))
-        _progress(request_id, name, "trying")
         try:
             text = (
                 _call_gemini(prompt, key, model, seconds)
@@ -126,14 +114,14 @@ def call(prompt, request_id=None) -> str:
             cleaned = _clean_json(text)
             if cleaned is None:
                 raise ValueError("reply is not a JSON object")
-            _progress(request_id, name, "ok")
-            return cleaned
+            events.append({"provider": name, "status": "ok", "reason": None})
+            return cleaned, events
         except Exception as e:
             reason = _reason(e)
             print(f"AI fallback: {name} failed: {e}")
-            _progress(request_id, name, "failed", reason)
+            events.append({"provider": name, "status": "failed", "reason": reason})
             failures.append(f"{name}: {reason}")
 
     if not failures:
         failures.append("no API keys configured")
-    raise AIError("all AI providers failed — " + "; ".join(failures))
+    raise AIError("all AI providers failed — " + "; ".join(failures), events)

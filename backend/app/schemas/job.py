@@ -58,6 +58,13 @@ class Keyword(BaseModel):
     tier: Literal["required", "optional"] = "required"
 
 
+class AiEvent(BaseModel):
+    """One model attempt from the free-provider fallback loop."""
+    provider: str
+    status: str
+    reason: Optional[str] = None
+
+
 class JobCard(BaseModel):
     """Light projection for GET /api/jobs (home cards) — never ships cv,
     description or keywords, only what the card renders. score/matchedCount/
@@ -90,6 +97,7 @@ class Job(BaseModel):
     fileName: Optional[str] = None
     keywords: List[Keyword] = []   # set at creation by #6's model; never scored server-side on this doc
     applicationNotes: List[str] = []  # non-skill requirements from the JD
+    aiEvents: List[AiEvent] = []      # model attempts from create (display only)
 
 
 class TranslateResponse(BaseModel):
@@ -98,6 +106,7 @@ class TranslateResponse(BaseModel):
     cached: bool                      # true = saved cvFr reused, zero model calls
     cvFr: Optional[MasterProfileResponse] = None
     language: Language
+    aiEvents: List[AiEvent] = []
 
 class IntegrateMissingRequest(BaseModel):
     prompt: str                
@@ -106,3 +115,4 @@ class IntegrateMissingRequest(BaseModel):
 class IntegrateMissingResponse(BaseModel):
     cv: MasterProfileResponse                # both docs back, one unchanged
     cvFr: Optional[MasterProfileResponse] = None
+    aiEvents: List[AiEvent] = []

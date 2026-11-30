@@ -2,15 +2,19 @@
 // Base URL comes from NEXT_PUBLIC_API_URL (inlined at build/dev start);
 // the default covers docker-compose's frontend container.
 
+import type { AiEvent } from "./types";
+
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {
   status: number;
+  events: AiEvent[];
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, events: AiEvent[] = []) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.events = events;
   }
 }
 
@@ -22,7 +26,6 @@ export async function api<T>(
     method?: string;
     json?: unknown;
     timeoutMs?: number;
-    headers?: Record<string, string>;
   },
 ): Promise<T> {
   const ctrl = new AbortController();
@@ -30,21 +33,24 @@ export async function api<T>(
   try {
     const res = await fetch(`${BASE}${path}`, {
       method: init?.method ?? "GET",
-      headers: { ...init?.headers, "content-type": "application/json" },
+      headers: { "content-type": "application/json" },
       body: init?.json !== undefined ? JSON.stringify(init.json) : undefined,
       signal: ctrl.signal,
     });
     if (!res.ok) {
       let detail: unknown = res.statusText;
+      let events: AiEvent[] = [];
       try {
-        const body = (await res.json()) as { detail?: unknown };
+        const body = (await res.json()) as { detail?: unknown; aiEvents?: unknown };
         if (body.detail !== undefined) detail = body.detail;
+        if (Array.isArray(body.aiEvents)) events = body.aiEvents as AiEvent[];
       } catch {
         // non-JSON error body -> keep statusText
       }
       throw new ApiError(
         typeof detail === "string" ? detail : JSON.stringify(detail),
         res.status,
+        events,
       );
     }
     if (res.status === 204) return undefined as T;

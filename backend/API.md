@@ -17,11 +17,11 @@ printing, the translate cache — always work. The translate cache is not a
 fallback: an existing `cvFr` is returned with `200 {cached:true}` and zero
 model calls (the quota rule).
 
-Twelve endpoints (the old #4 extract-intelligence was retired when
-`aiIntelligence` was replaced by per-job `keywords`; the extra one is the
-`GET /api/jobs/ai-progress/{request_id}` progress poll). Three AI branches
+Eleven endpoints (the old #4 extract-intelligence was retired when
+`aiIntelligence` was replaced by per-job `keywords`). Three AI branches
 remain — #6 create, #11 integrate, #12 translate — each returning `503` on
-failure; only #12 has a cache rule.
+failure; only #12 has a cache rule. Model attempts come back in the response
+body (`aiEvents`) — no polling endpoint.
 
 ---
 
@@ -220,6 +220,12 @@ type Keyword = {                   // one JD requirement, from #6's model
   tier: "required" | "optional";   // required → red/green + score; optional → orange only
 };
 
+type AiEvent = {                   // one free-model attempt, from the fallback loop
+  provider: string;
+  status: "failed" | "ok";
+  reason: string | null;
+};
+
 type MasterProfile = {
   contact: Contact;
   summary: string;
@@ -245,6 +251,7 @@ type Job = {
                                     // (those are computed live from these + cv text)
   applicationNotes: string[];      // non-skill requirements from the JD (years,
                                     // location, language, links/codes) — display only
+  aiEvents: AiEvent[];             // model attempts from create (display only)
   // Legacy fields from old browser data: NOT part of the API. The backend
   // never stores or returns `rewrites` / `tailored`; the frontend ignores
   // them if an old localStorage dump still carries them.
@@ -275,11 +282,13 @@ type JobCvBody         = { cv: MasterProfile;
 type TranslateRequest  = { target: "fr"; force?: boolean };          // POST .../translate
 type TranslateResponse = { cached: boolean;                         // saved copy reused, 0 model calls
                            cvFr: MasterProfile | null;
-                           language: Language };
+                           language: Language;
+                           aiEvents: AiEvent[] };
 type IntegrateRequest  = { prompt: string;                          // free text, any edit
                            language?: Language };                    // which doc to edit
 type IntegrateResponse = { cv: MasterProfile;
-                           cvFr: MasterProfile | null };
+                           cvFr: MasterProfile | null;
+                           aiEvents: AiEvent[] };
 ```
 
 DB — two tables, that's it:
@@ -292,10 +301,11 @@ jobs     (id PK, title, company, language, description,
 ```
 
 The DB column keeps its historical name **`analysis`** but its content is
-now `{ "keywords": Keyword[], "applicationNotes": string[] }` — the API
-fields are `keywords` and `applicationNotes`. No migration needed (no new
-column: the existing JSONB holds both; bare-list rows from before still
-read as keywords via `row_keywords()`, and `row_notes()` returns `[]`).
+now `{ "keywords": Keyword[], "applicationNotes": string[], "aiEvents": AiEvent[] }`
+— the API fields are `keywords`, `applicationNotes` and `aiEvents`. No
+migration needed (no new column: the existing JSONB holds all three;
+bare-list rows from before still read as keywords via `row_keywords()`, and
+`row_notes()`/`row_ai_events()` return `[]` for them).
 
 No `status` column (the old draft/analyzed pipeline was dropped — it never
 reflected real state). If an old client sends `status`, ignore it silently,
@@ -810,7 +820,6 @@ only the storage behind them changes.
 | 10 | DELETE | `/api/jobs/{id}` | no | Home |
 | 11 | POST | `/api/jobs/{id}/integrate-missing` | **yes** (failure → 503, nothing changed) | Workspace |
 | 12 | POST | `/api/jobs/{id}/translate` | **yes** (cache reuse = 200; failure → 503) | Workspace |
-| 13 | GET | `/api/jobs/ai-progress/{request_id}` | no (in-memory progress poll) | New CV / Workspace |
 
 ### Build order (agreed 2026-11-10; COMPLETED — kept as history)
 
@@ -821,9 +830,9 @@ lost `{lang}`, profiles table got `id='master'` PK, jobs gained `cv_fr`,
 `PATCH`/`PUT cv` got `language`, `JobCard` got `hasFr`).
 
 **Step 3 — AI wiring.** ✅ done 2026-11-17, then revised 2026-11-22:
-1. `app/core/ai.py` — `call(prompt, request_id) -> str`, 10 s per model /
-   60 s total across free candidates, raises `AIError`
-   with a short provider reason (timeout / quota / busy / key) ✅
+1. `app/core/ai.py` — `call(prompt) -> (text, events)`, 10 s per model /
+   60 s total across free candidates, raises `AIError` with a short provider
+   reason (timeout / quota / busy / key) and the full `events` list ✅
 2. ~~#4 extract-intelligence~~ — **deleted 2026-11-22** with `aiIntelligence`
 3. #6 `generate_job()` — ✅ AI-required: generates CV **and** `keywords`,
    validates, failure → 503, no row
@@ -857,13 +866,15 @@ saved, transaction rolled back. `core/ai.py` never returns `None`: it raises
 the router's guards → 503 (the loop does not re-roll it). The client toasts
 the detail. Never a fake CV, never a silent no-op `200`, never a raw `500`.
 
-**Live AI progress:** create/translate/integrate accept an optional
-`X-AI-Request-Id` header. `GET /api/jobs/ai-progress/{request_id}` returns
-`{"events": [{"provider": "...", "status": "trying|failed|ok", "reason": "..."}]}`
-from an in-memory store (last 50 ids, cleared on server restart). The
-frontend sends a UUID, polls every 600 ms while the call is in flight, and
-shows "Trying Gemini flash-lite / Groq 120B failed — AI is busy right now"
-so the user sees which free model is running and why ones failed.
+**AI attempts (`aiEvents`):** `core/ai.py` collects one event per terminal
+model attempt (`{"provider": "...", "status": "failed|ok", "reason": "..."}`)
+while the fallback loop runs. The three AI endpoints return the full list in
+the final response: `Job` (create, also stored in the `analysis` JSONB so the
+workspace can show it after redirect), `TranslateResponse` and
+`IntegrateResponse`. A `503` response body is
+`{"detail": "<reason>", "aiEvents": [...]}` — the same list, nothing saved.
+No polling, no request-id header, no in-memory progress store: the frontend
+shows the list after the call finishes and a spinner while it waits.
 
 **The one `200 {cached:true}` case:** translate's cache rule — `cv_fr`
 exists and no `force` → the saved copy is returned with zero model calls.

@@ -3,12 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Sparkles } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { aiRequestId, createJob } from "@/lib/jobs-store";
-import { useAiProgress } from "@/lib/use-ai-progress";
-import { AiProgressList } from "@/components/ai-progress";
+import { createJob } from "@/lib/jobs-store";
+import { AiActivity, type AiActivityState } from "@/components/ai-activity";
 import { ApiError, errMsg, isAbortError } from "@/lib/api";
 import { TopBar, BackLink } from "@/components/top-bar";
 
@@ -62,27 +60,39 @@ export function NewJob() {
   const router = useRouter();
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
-  const [requestId, setRequestId] = useState<string | null>(null);
-  const events = useAiProgress(requestId);
+  const [activity, setActivity] = useState<AiActivityState | null>(null);
 
   const canAnalyze = description.trim().length > 0;
 
   async function analyze() {
     if (!canAnalyze || busy) return;
     setBusy(true);
-    const id = aiRequestId();
-    setRequestId(id);
+    setActivity({
+      phase: "loading",
+      title: "Tailoring your CV…",
+      detail: "Free models can take a minute.",
+    });
     try {
-      const job = await createJob(description.trim(), id);
-      setRequestId(null);
-      toast.success("AI tailored your CV", {
-        description: "Summary and bullets rewritten for this job.",
-      });
+      const job = await createJob(description.trim());
+      // The workspace shows this after the redirect (it auto-dismisses).
+      sessionStorage.setItem(
+        "cvpolish.aiNotice",
+        JSON.stringify({
+          title: "AI tailored your CV",
+          detail: "Summary and bullets rewritten for this job.",
+          events: job.aiEvents ?? [],
+        }),
+      );
+      setActivity(null);
       router.push(`/jobs/${job.id}`);
     } catch (e) {
-      setRequestId(null);
       const { title, description } = generationError(e);
-      toast.error(title, { description });
+      setActivity({
+        phase: "error",
+        title,
+        detail: description,
+        events: e instanceof ApiError ? e.events : [],
+      });
       setBusy(false);
     }
   }
@@ -111,7 +121,8 @@ export function NewJob() {
 
           <div className="flex items-center justify-between gap-4 border-t border-border pt-5">
             <p className="text-xs text-muted-foreground">
-              Free models can take a minute — each attempt shows below.
+              Free models can take a minute — progress shows at the bottom of
+              the screen.
             </p>
             <Button onClick={analyze} disabled={!canAnalyze || busy}>
               {busy ? (
@@ -122,12 +133,10 @@ export function NewJob() {
               {busy ? "Generating CV…" : "Generate CV"}
             </Button>
           </div>
-          <AiProgressList
-            events={events}
-            className="border-t border-border pt-4"
-          />
         </div>
       </main>
+
+      <AiActivity state={activity} onClose={() => setActivity(null)} />
     </div>
   );
 }

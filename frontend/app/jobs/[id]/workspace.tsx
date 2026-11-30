@@ -19,19 +19,17 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BackLink, TopBar } from "@/components/top-bar";
-import type { Job, Keyword, Language, MasterProfile } from "@/lib/types";
+import type { AiEvent, Job, Keyword, Language, MasterProfile } from "@/lib/types";
 import {
-  aiRequestId,
   getJob,
   integrateJob,
   patchJob,
   putCv,
   translateJob,
 } from "@/lib/jobs-store";
-import { useAiProgress } from "@/lib/use-ai-progress";
-import { AiProgressList } from "@/components/ai-progress";
+import { AiActivity, type AiActivityState } from "@/components/ai-activity";
 import { loadProfile } from "@/lib/profile-store";
-import { errMsg } from "@/lib/api";
+import { ApiError, errMsg } from "@/lib/api";
 import { defaultCvFileName } from "@/lib/filename";
 import { analyzeKeywords, cvText, type ScanResult } from "@/lib/cv-text";
 import { CvPreview } from "./cv-preview";
@@ -64,37 +62,14 @@ export function Workspace({ jobId }: { jobId: string }) {
   const [master, setMaster] = useState<MasterProfile | null>(null);
   const [autofitting, setAutofitting] = useState(false);
   const [translating, setTranslating] = useState(false);
-  const [aiProgressId, setAiProgressId] = useState<string | null>(null);
-  const aiEvents = useAiProgress(aiProgressId);
-  // The sheet glows while an AI action runs, then flashes a tiny "Updated"
-  // pill. The glow lingers 220ms after the call so it fades instead of
-  // disappearing in one frame.
-  const [glow, setGlow] = useState(false);
-  const [updated, setUpdated] = useState(false);
+  // Floating AI status card (loading → outcome + which free models were
+  // tried). Only for actions started in this session — never restored.
+  const [aiActivity, setAiActivity] = useState<AiActivityState | null>(null);
   const polishing = autofitting || translating;
-  const glowTimer = useRef<number | null>(null);
-  const updatedTimer = useRef<number | null>(null);
   const hitTimer = useRef<number | null>(null);
   // Debounced PUT of the edited CV document (inline edits + quick add).
   const saveTimer = useRef<number | null>(null);
   const pendingSave = useRef<{ doc: MasterProfile; lang: Language } | null>(null);
-
-  function startPolish() {
-    if (glowTimer.current) clearTimeout(glowTimer.current);
-    glowTimer.current = null;
-    setGlow(true);
-  }
-
-  function endPolish() {
-    if (glowTimer.current) clearTimeout(glowTimer.current);
-    glowTimer.current = window.setTimeout(() => setGlow(false), 220);
-  }
-
-  function markUpdated() {
-    setUpdated(true);
-    if (updatedTimer.current) clearTimeout(updatedTimer.current);
-    updatedTimer.current = window.setTimeout(() => setUpdated(false), 1800);
-  }
 
   /** Push the latest pending edit to the server (if any). AI actions await
    *  this first so they never read a stale document. */
@@ -122,8 +97,6 @@ export function Workspace({ jobId }: { jobId: string }) {
   useEffect(() => {
     return () => {
       if (hitTimer.current) clearTimeout(hitTimer.current);
-      if (glowTimer.current) clearTimeout(glowTimer.current);
-      if (updatedTimer.current) clearTimeout(updatedTimer.current);
       void flushSave(); // don't lose the last edit on navigate-away
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,6 +121,27 @@ export function Workspace({ jobId }: { jobId: string }) {
         if (!alive) return;
         setJob(j);
         setProfile(j.language === "fr" && j.cvFr ? j.cvFr : j.cv);
+        // A CV just created on /jobs/new hands its success notice over
+        // through sessionStorage, so it survives the redirect.
+        const raw = sessionStorage.getItem("cvpolish.aiNotice");
+        if (raw) {
+          sessionStorage.removeItem("cvpolish.aiNotice");
+          try {
+            const n = JSON.parse(raw) as {
+              title: string;
+              detail?: string;
+              events?: AiEvent[];
+            };
+            setAiActivity({
+              phase: "success",
+              title: n.title,
+              detail: n.detail,
+              events: n.events ?? [],
+            });
+          } catch {
+            // ignore a malformed notice
+          }
+        }
       })
       .catch(() => {
         if (!alive) return;
@@ -219,34 +213,42 @@ export function Workspace({ jobId }: { jobId: string }) {
   async function translate() {
     if (translating || !job) return;
     setTranslating(true);
-    startPolish();
-    const id = aiRequestId();
-    setAiProgressId(id);
+    setAiActivity({
+      phase: "loading",
+      title: "Translating your CV…",
+      detail: "Free models can take a minute.",
+    });
     try {
       await flushSave(); // AI must read the latest edits
-      const r = await translateJob(job.id, id);
+      const r = await translateJob(job.id);
       setJob((prev) =>
         prev ? { ...prev, cvFr: r.cvFr, language: r.language } : prev,
       );
       if (r.language === "fr" && r.cvFr) setProfile(r.cvFr);
-      if (!r.cached) {
-        markUpdated();
-        toast.success("French version ready", {
-          description:
-            "AI translated it once and saved it — free to view from now on.",
-        });
-      } else {
-        // Cache hit (not a failure): the saved copy came back, zero AI calls.
-        toast.success("French copy reused", {
-          description: "Already translated — shown for free, no AI call.",
-        });
-      }
+      // Cache hit (not a failure): the saved copy came back, zero AI calls.
+      setAiActivity(
+        r.cached
+          ? {
+              phase: "success",
+              title: "French copy reused",
+              detail: "Already translated — no AI call needed.",
+            }
+          : {
+              phase: "success",
+              title: "French version ready",
+              detail: "Saved — free to view from now on.",
+              events: r.aiEvents ?? [],
+            },
+      );
     } catch (e) {
-      toast.error("Couldn't translate", { description: errMsg(e) });
+      setAiActivity({
+        phase: "error",
+        title: "Couldn't translate",
+        detail: errMsg(e),
+        events: e instanceof ApiError ? e.events : [],
+      });
     } finally {
       setTranslating(false);
-      setAiProgressId(null);
-      endPolish();
     }
   }
 
@@ -465,27 +467,34 @@ export function Workspace({ jobId }: { jobId: string }) {
   async function autoFit(prompt: string) {
     if (autofitting || !job) return;
     setAutofitting(true);
-    startPolish();
-    const id = aiRequestId();
-    setAiProgressId(id);
+    setAiActivity({
+      phase: "loading",
+      title: "Polishing your CV…",
+      detail: "Free models can take a minute.",
+    });
     try {
       await flushSave(); // AI must read the latest edits
-      const r = await integrateJob(job.id, prompt, job.language, id);
+      const r = await integrateJob(job.id, prompt, job.language);
       setJob((prev) =>
         prev ? { ...prev, cv: r.cv, cvFr: r.cvFr } : prev,
       );
       const doc = job.language === "fr" ? r.cvFr : r.cv;
       if (doc) setProfile(doc);
-      markUpdated();
-      toast.success("AI applied your edit", {
-        description: "Check the CV — your prompt was woven in.",
+      setAiActivity({
+        phase: "success",
+        title: "AI applied your edit",
+        detail: "Your prompt was woven into the CV.",
+        events: r.aiEvents ?? [],
       });
     } catch (e) {
-      toast.error("Couldn't run the AI edit", { description: errMsg(e) });
+      setAiActivity({
+        phase: "error",
+        title: "Couldn't run the AI edit",
+        detail: errMsg(e),
+        events: e instanceof ApiError ? e.events : [],
+      });
     } finally {
       setAutofitting(false);
-      setAiProgressId(null);
-      endPolish();
     }
   }
 
@@ -535,15 +544,6 @@ export function Workspace({ jobId }: { jobId: string }) {
           </>
         }
       />
-
-      {aiEvents.length > 0 ? (
-        <div className="shrink-0 border-b border-border px-6 py-2 print:hidden">
-          <AiProgressList
-            events={aiEvents}
-            className="mx-auto max-w-[1600px]"
-          />
-        </div>
-      ) : null}
 
       {/* Single view: two independent panes on desktop — the left panel
           is fully pinned (it never moves, no matter how far you scroll) */}
@@ -630,47 +630,32 @@ export function Workspace({ jobId }: { jobId: string }) {
 
           {/* ===== Right: the live CV — scrolls independently; padding keeps
               the sheet from ending at the pane's bottom edge ===== */}
-          <div className="cv-scroll min-w-0 pb-24 pr-4 print:h-auto print:overflow-visible print:pb-0 lg:h-full lg:overflow-y-auto">
-            <div className="relative mx-auto w-fit rounded-lg">
-              <div
-                className={cn(
-                  "cv-polish-content transition-[filter] duration-300 ease-out",
-                  polishing && "blur-[1.5px] brightness-[1.04]",
-                )}
-              >
-                <CvPreview profile={profile} job={job} onEditProfile={updateProfile} />
+          <div className="relative min-w-0 lg:h-full lg:min-h-0 print:h-auto print:overflow-visible">
+            <div className="cv-scroll min-w-0 pb-24 pr-4 print:h-auto print:overflow-visible print:pb-0 lg:h-full lg:overflow-y-auto">
+              <div className="relative mx-auto w-fit rounded-lg">
+                {polishing ? (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden rounded-t-lg print:hidden"
+                  >
+                    <div className="cv-loading-bar" />
+                  </div>
+                ) : null}
+                <CvPreview
+                  profile={profile}
+                  job={job}
+                  onEditProfile={updateProfile}
+                />
               </div>
-
-              {glow ? (
-                <div
-                  aria-hidden
-                  className={cn(
-                    "pointer-events-none absolute inset-0 overflow-hidden rounded-lg transition-opacity duration-200 ease-out print:hidden",
-                    !polishing && "opacity-0",
-                  )}
-                >
-                  <div className="cv-glow" />
-                </div>
-              ) : null}
-
-              {polishing ? (
-                <div className="pointer-events-none absolute left-1/2 top-4 z-10 print:hidden">
-                  <span className="cv-pill flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border/70 bg-background/85 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-sm">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Polishing…
-                  </span>
-                </div>
-              ) : null}
-
-              {updated ? (
-                <div className="pointer-events-none absolute left-1/2 top-4 z-10 print:hidden">
-                  <span className="cv-pill cv-pill-success flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 shadow-sm dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-                    <Check className="h-3 w-3" />
-                    Updated
-                  </span>
-                </div>
-              ) : null}
             </div>
+
+            {/* Docked to the CV pane, not the viewport, so it lines up with
+                the sheet on desktop. Mobile keeps the viewport position. */}
+            <AiActivity
+              state={aiActivity}
+              onClose={() => setAiActivity(null)}
+              className="lg:absolute lg:bottom-4 lg:z-20"
+            />
           </div>
         </div>
       </main>

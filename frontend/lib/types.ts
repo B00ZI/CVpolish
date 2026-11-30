@@ -105,6 +105,8 @@ export interface Job {
   /** Non-skill requirements from the JD (years, location, language, links).
    *  Display only — never part of the CV and never scored. */
   applicationNotes: string[];
+  /** Free-model attempts from creation (display only). */
+  aiEvents: AiEvent[];
 }
 
 /** Light card list from GET /api/jobs — never ships cv/description/keywords;
@@ -128,21 +130,19 @@ export interface TranslateResponse {
   cached: boolean;              // saved cvFr reused — zero model calls
   cvFr: MasterProfile | null;
   language: Language;
+  aiEvents: AiEvent[];
 }
 
 export interface IntegrateResponse {
   cv: MasterProfile;
   cvFr: MasterProfile | null;
+  aiEvents: AiEvent[];
 }
 
-// ===== Live AI fallback progress =====
+// ===== Free-model fallback attempts (returned after the call) =====
 
-export interface AiProgressEvent {
+export interface AiEvent {
   provider: string;
   status: "trying" | "failed" | "ok";
   reason: string | null;
-}
-
-export interface AiProgress {
-  events: AiProgressEvent[];
 }

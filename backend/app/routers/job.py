@@ -17,9 +17,10 @@ import re
 from collections import Counter
 from datetime import datetime, timezone
 from uuid import uuid4
-from app.core.ai import AIError, call, get_progress
+from app.core.ai import AIError, call
 import json 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -42,11 +43,6 @@ from app.schemas.job import (
 from app.schemas.profile import Experience, Project, SkillGroup
 
 router = APIRouter()
-
-
-@router.get("/ai-progress/{request_id}")
-def ai_progress(request_id: str):
-    return {"events": get_progress(request_id)}
 
 
 # ---------- Keyword scan contract (backend/API.md 4b) ----------
@@ -233,7 +229,7 @@ def _structural_intent(prompt: str) -> tuple[bool, bool]:
 # ---------- the generation seam ----------
 
 
-def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) -> dict:
+def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
     """The ONE place the job's CV is born. AI is required: the model reads
     profile + JD and returns {title, company, summary, keywords, experience,
     projects}; code merges the verbatim parts, drops any entry whose id
@@ -328,7 +324,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
         "every skill from the profile without dropping or inventing "
         "skills.\n"
     )
-    text = call(prompt, request_id)
+    text, events = call(prompt)
     raw = _parse_json(text)       # None / bad JSON / stray fences -> raises
     if not isinstance(raw, dict):
         raise ValueError("reply is not a JSON object")
@@ -374,6 +370,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict, request_id=None) ->
         "company": company_raw.strip(),
         "keywords": keywords,
         "application_notes": clean_application_notes(raw.get("application_notes")),
+        "events": events,
     }
 
 
@@ -397,6 +394,14 @@ def row_notes(row: JobModel) -> list[str]:
     return [s for s in raw.get("applicationNotes", []) if isinstance(s, str)]
 
 
+def row_ai_events(row: JobModel) -> list[dict]:
+    """Model attempts from creation, stored beside keywords/notes."""
+    raw = row.analysis
+    if not isinstance(raw, dict):
+        return []
+    return [e for e in raw.get("aiEvents", []) if isinstance(e, dict)]
+
+
 def to_response_job(row: JobModel) -> Job:
     return Job(
         id=row.id,
@@ -410,6 +415,7 @@ def to_response_job(row: JobModel) -> Job:
         fileName=row.file_name,
         keywords=[Keyword(**k) for k in row_keywords(row)],
         applicationNotes=row_notes(row),
+        aiEvents=row_ai_events(row),
     )
 
 # for the home page — score/counts computed HERE at read time (cards never
@@ -443,7 +449,6 @@ def list_jobs(db: Session = Depends(get_db)):
 def create_job(
     body: CreateJobRequest,
     db: Session = Depends(get_db),
-    request_id: str | None = Header(None, alias="X-AI-Request-Id"),
 ):
     if len(body.description.strip()) == 0:
         raise HTTPException(
@@ -462,19 +467,27 @@ def create_job(
     frozen = to_response(profile).model_dump()
 
     # AI is required: any model/validation failure -> honest 503, NO row.
+    events: list[dict] = []
     try:
-        generated = generate_job(body, frozen, request_id)
+        generated = generate_job(body, frozen)
+        events = generated.get("events", [])
     except AIError as e:
         print(e)
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"AI could not generate a CV — {e}; nothing was created.",
+            content={
+                "detail": f"AI could not generate a CV — {e}; nothing was created.",
+                "aiEvents": e.events,
+            },
         )
     except Exception as e:
         print(e)
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"The AI reply couldn't be used — {e}; nothing was created.",
+            content={
+                "detail": f"The AI reply couldn't be used — {e}; nothing was created.",
+                "aiEvents": events,
+            },
         )
 
     job = JobModel(
@@ -487,6 +500,7 @@ def create_job(
         analysis={
             "keywords": generated["keywords"],
             "applicationNotes": generated["application_notes"],
+            "aiEvents": generated.get("events", []),
         },
         ai_used=True,  # DB column only — the API no longer exposes it
     )
@@ -591,7 +605,6 @@ def translate_job(
     id: str,
     body: TranslateRequest,
     db: Session = Depends(get_db),
-    request_id: str | None = Header(None, alias="X-AI-Request-Id"),
 ):
     job = db.query(JobModel).filter(JobModel.id == id).first()
     if job is None:
@@ -611,10 +624,14 @@ def translate_job(
         db.commit()
         db.refresh(job)
         return TranslateResponse(
-            cached=True, cvFr=MasterProfileResponse(**job.cv_fr), language="fr"
+            cached=True,
+            cvFr=MasterProfileResponse(**job.cv_fr),
+            language="fr",
+            aiEvents=[],
         )
 
     source = job.cv or {}
+    events: list[dict] = []
     try:
         prompt = (
             "You translate a CV from English to French.\n"
@@ -636,7 +653,7 @@ def translate_job(
             "abbreviations (\"Feb 2023\" -> \"févr. 2023\"). A null endDate "
             "becomes the string \"Aujourd'hui\".\n"
         )
-        text = call(prompt, request_id)
+        text, events = call(prompt)
         raw = _parse_json(text)
         translated = MasterProfileResponse(**raw)  # shape must survive
         data = translated.model_dump()
@@ -663,21 +680,30 @@ def translate_job(
         db.commit()
         db.refresh(job)
         return TranslateResponse(
-            cached=False, cvFr=MasterProfileResponse(**data), language="fr"
+            cached=False,
+            cvFr=MasterProfileResponse(**data),
+            language="fr",
+            aiEvents=events,
         )
     except AIError as e:
-        print(e)
-        db.rollback()
-        raise HTTPException(
+          print(e)
+          db.rollback()
+          return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"AI couldn't translate the CV — {e}; French version not created.",
+            content={
+                "detail": f"AI couldn't translate the CV — {e}; French version not created.",
+                "aiEvents": e.events,
+            },
         )
     except Exception as e:
         print(e)
         db.rollback()
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"The translation reply couldn't be used — {e}; French version not created.",
+            content={
+                "detail": f"The translation reply couldn't be used — {e}; French version not created.",
+                "aiEvents": events,
+            },
         )
 
 
@@ -686,7 +712,6 @@ def integrate_missing(
     id: str,
     body: IntegrateMissingRequest,
     db: Session = Depends(get_db),
-    request_id: str | None = Header(None, alias="X-AI-Request-Id"),
 ):
     job = db.query(JobModel).filter(JobModel.id == id).first()
     if job is None:
@@ -711,6 +736,7 @@ def integrate_missing(
     else:
             source =  job.cv 
 
+    events: list[dict] = []
     try:
          prompt = (
              "You edit a CV at the user's request. Return ONLY raw JSON — "
@@ -737,7 +763,7 @@ def integrate_missing(
              "5. Write in the CV's own language (French CV -> French text); "
              "tech names (GraphQL, React) stay as-is.\n"
          )
-         text = call(prompt, request_id)
+         text, events = call(prompt)
          raw = _parse_json(text)
          data = MasterProfileResponse(**raw).model_dump()
 
@@ -809,23 +835,29 @@ def integrate_missing(
 
          db.commit()
          db.refresh(job)
-         return IntegrateMissingResponse(cv=job.cv, cvFr=job.cv_fr)
+         return IntegrateMissingResponse(cv=job.cv, cvFr=job.cv_fr, aiEvents=events)
 
-         
+          
 
     except AIError as e:
-         print(e)
-         db.rollback()
-         raise HTTPException(
-             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-             detail=f"AI couldn't complete the edit — {e}; nothing was changed.",
+          print(e)
+          db.rollback()
+          return JSONResponse(
+              status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+              content={
+                  "detail": f"AI couldn't complete the edit — {e}; nothing was changed.",
+                 "aiEvents": e.events,
+             },
          )
     except Exception as e :
          print(e)
          db.rollback()
-         raise HTTPException(
+         return JSONResponse(
              status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-             detail=f"The edit reply couldn't be used — {e}; nothing was changed.",
+             content={
+                 "detail": f"The edit reply couldn't be used — {e}; nothing was changed.",
+                 "aiEvents": events,
+             },
          )
 
 
