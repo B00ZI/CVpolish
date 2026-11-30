@@ -27,6 +27,7 @@ class PatchJobRequest(BaseModel):
     title: Optional[str] = None
     fileName: Optional[str] = None
     language:  Optional[Language] = None
+    motivationLetter: Optional[str] = Field(default=None, max_length=20_000)
 
 
 class JobCvBody(BaseModel):
@@ -97,7 +98,15 @@ class Job(BaseModel):
     fileName: Optional[str] = None
     keywords: List[Keyword] = []   # set at creation by #6's model; never scored server-side on this doc
     applicationNotes: List[str] = []  # non-skill requirements from the JD
+    motivationLetter: str = ""        # AI draft, created with the CV; editable
     aiEvents: List[AiEvent] = []      # model attempts from create (display only)
+
+
+class MotivationLetterResponse(BaseModel):
+    """Body of POST /api/jobs/{id}/motivation-letter — only the field the
+    client adopts plus the model attempts."""
+    motivationLetter: str
+    aiEvents: List[AiEvent] = []
 
 
 class TranslateResponse(BaseModel):

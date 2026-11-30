@@ -17,11 +17,11 @@ printing, the translate cache — always work. The translate cache is not a
 fallback: an existing `cvFr` is returned with `200 {cached:true}` and zero
 model calls (the quota rule).
 
-Eleven endpoints (the old #4 extract-intelligence was retired when
-`aiIntelligence` was replaced by per-job `keywords`). Three AI branches
-remain — #6 create, #11 integrate, #12 translate — each returning `503` on
-failure; only #12 has a cache rule. Model attempts come back in the response
-body (`aiEvents`) — no polling endpoint.
+Twelve endpoints (the old #4 extract-intelligence was retired when
+`aiIntelligence` was replaced by per-job `keywords`). Four AI branches
+remain — #6 create, #11 integrate, #12 translate, #13 motivation-letter —
+each returning `503` on failure; only #12 has a cache rule. Model attempts
+come back in the response body (`aiEvents`) — no polling endpoint.
 
 ---
 
@@ -251,6 +251,8 @@ type Job = {
                                     // (those are computed live from these + cv text)
   applicationNotes: string[];      // non-skill requirements from the JD (years,
                                     // location, language, links/codes) — display only
+  motivationLetter: string;        // 200-300 word AI draft from create; "" for
+                                    // old rows; editable (PATCH) and refreshable (#13)
   aiEvents: AiEvent[];             // model attempts from create (display only)
   // Legacy fields from old browser data: NOT part of the API. The backend
   // never stores or returns `rewrites` / `tailored`; the frontend ignores
@@ -301,11 +303,12 @@ jobs     (id PK, title, company, language, description,
 ```
 
 The DB column keeps its historical name **`analysis`** but its content is
-now `{ "keywords": Keyword[], "applicationNotes": string[], "aiEvents": AiEvent[] }`
-— the API fields are `keywords`, `applicationNotes` and `aiEvents`. No
-migration needed (no new column: the existing JSONB holds all three;
-bare-list rows from before still read as keywords via `row_keywords()`, and
-`row_notes()`/`row_ai_events()` return `[]` for them).
+now `{ "keywords": Keyword[], "applicationNotes": string[], "motivationLetter": string, "aiEvents": AiEvent[] }`
+— the API fields are `keywords`, `applicationNotes`, `motivationLetter` and
+`aiEvents`. No migration needed (no new column: the existing JSONB holds all
+four; bare-list rows from before still read as keywords via `row_keywords()`,
+and `row_notes()`/`row_motivation_letter()`/`row_ai_events()` return `[]`/`""`
+for them).
 
 No `status` column (the old draft/analyzed pipeline was dropped — it never
 reflected real state). If an old client sends `status`, ignore it silently,
@@ -652,6 +655,13 @@ Requirements:
         JSONB next to `keywords`, returned as `applicationNotes` and shown
         in the workspace's left panel. Display only — never part of the CV,
         never scored.
+      - also return **`motivationLetter`**: a short high-level professional
+        letter that MUST be 200-300 words (never under 200), focused on
+        motivation and overall fit, using
+        only profile facts and not stuffing every keyword. Cleaned (trimmed,
+        blank-line runs collapsed, 6k char cap; missing → `""`), stored in
+        the same `analysis` JSONB, returned as `motivationLetter`. Display
+        only — never part of the CV, never scored.
      - entry ids must be the profile's existing `exp-*` / `prj-*` ids —
        entries with unknown ids are dropped (the never-invent check)
    3. **Validate everything**: Pydantic model, keyword cleaning, unknown-id
@@ -665,17 +675,19 @@ Requirements:
       — no row is written, transaction rolled back. There is NO
       freeze/fake fallback.
   5. Success: `createdAt = now`, `language = "en"`, `cvFr = null`,
-     `fileName` unset, `analysis` column = `{keywords, applicationNotes}`, insert
-     with `ai_used = true` → `201`
-- Response `201`: the full `Job` — `keywords` and `applicationNotes` in
-  place. No AI-status field: #6 is AI-required, so failure means no row.
+     `fileName` unset, `analysis` column =
+     `{keywords, applicationNotes, motivationLetter}`, insert with
+     `ai_used = true` → `201`
+- Response `201`: the full `Job` — `keywords`, `applicationNotes` and
+  `motivationLetter` in place. No AI-status field: #6 is AI-required, so
+  failure means no row.
 
 #### `DELETE /api/jobs/{id}`
 - Trash icon on a home card, after confirm. Deletes the row (its `cv`,
   `cv_fr` and keyword list live in the row — nothing else to clean).
 - `204 No Content`. Unknown id → `404`.
 
-### Page 3 — Workspace (`/jobs/{id}`) — 5 endpoints
+### Page 3 — Workspace (`/jobs/{id}`) — 6 endpoints
 
 #### `GET /api/jobs/{id}`
 - Workspace mount — the whole screen renders from it. `200`: full `Job`
@@ -686,10 +698,13 @@ Requirements:
   scans client-side (4b Rule 5).
 
 #### `PATCH /api/jobs/{id}`
-- Top-bar renames + the EN/FR toggle. Partial body, only what changed:
-  `{ "title": "...", "fileName": "...", "language": "fr" }`.
+- Top-bar renames, the EN/FR toggle, and manual motivation-letter edits.
+  Partial body, only what changed:
+  `{ "title": "...", "fileName": "...", "language": "fr", "motivationLetter": "..." }`.
 - `language: "fr"` with `cv_fr IS NULL` → `422` ("translate first").
-  Whitespace-only provided title/fileName → `422`. Unknown id → `404`.
+  Whitespace-only provided title/fileName → `422`. `motivationLetter` is
+  trimmed and saved into the `analysis` JSONB (empty allowed); over 20k
+  chars → `422`. Unknown id → `404`.
 - Response `200`: full `Job` (client may keep its local value).
 
 #### `PUT /api/jobs/{id}/cv`
@@ -770,6 +785,24 @@ Requirements:
   document is untouched, client toasts the detail and keeps local state.
   Never a silent no-op `200`, never a raw `500`.
 
+#### `POST /api/jobs/{id}/motivation-letter`  ⚡ AI — explicit Refresh only
+- No body. Called only from the workspace's **Refresh letter** button —
+  never automatically on load (the creation draft is the default).
+- **Input:** the current saved CV (active document: `cv_fr` when
+  `language = "fr"`, else `cv` — callers must flush pending autosave first)
+  + the job description + `applicationNotes` as non-skill context.
+- **Prompt:** 200-300 words, first person, focused on motivation and
+  overall fit; only facts from the CV/JD/notes (never invent names, dates,
+  achievements or contacts); same language as the CV; plain paragraphs, no
+  markdown/placeholders.
+- **Save:** validate the raw JSON + non-empty letter → reassign `analysis`
+  as `{**existing, "motivationLetter": letter}` (JSONB: full reassign) →
+  commit. Never saves a partial or fake letter.
+- Response `200`: `{ motivationLetter, aiEvents }` — the client adopts the
+  text and updates its local job state.
+- **Model failure / empty reply:** rollback → `503` with a readable `detail`
+  and `aiEvents`; the saved letter is unchanged. Same rule as #11/#12.
+
 #### Frontend-only features — build NO endpoints for these
 | Feature | Why it needs no backend |
 |---|---|
@@ -820,6 +853,7 @@ only the storage behind them changes.
 | 10 | DELETE | `/api/jobs/{id}` | no | Home |
 | 11 | POST | `/api/jobs/{id}/integrate-missing` | **yes** (failure → 503, nothing changed) | Workspace |
 | 12 | POST | `/api/jobs/{id}/translate` | **yes** (cache reuse = 200; failure → 503) | Workspace |
+| 13 | POST | `/api/jobs/{id}/motivation-letter` | **yes** (failure → 503, letter unchanged) | Workspace |
 
 ### Build order (agreed 2026-11-10; COMPLETED — kept as history)
 
@@ -838,6 +872,8 @@ lost `{lang}`, profiles table got `id='master'` PK, jobs gained `cv_fr`,
    validates, failure → 503, no row
 4. #12 translate — ✅ cache rule first, failure → 503
 5. #11 integrate-missing — ✅ failure → 503
+6. #13 motivation-letter — ✅ creation draft in #6 + explicit refresh,
+   failure → 503, letter unchanged
 
 **Step 4 — frontend swap to fetch** ✅ done 2026-11-17 (see §6).
 
@@ -849,7 +885,7 @@ card counts at read; AI failures → 503.
 
 ## Appendix — Error policy (replaces the old fallback inventory)
 
-**AI-required endpoints (#6, #11, #12):** a **provider fallback loop** runs
+**AI-required endpoints (#6, #11, #12, #13):** a **provider fallback loop** runs
 first — 6 free candidates in order (Gemini flash-lite → Gemini flash → Groq
 gpt-oss-120b → Groq gpt-oss-20b → Groq qwen → Gemini flash-2), 10 s each,
 60 s total. Most failures return early, so later candidates still get a

@@ -5,9 +5,10 @@
     GET    /api/jobs/{id}     -> full job (workspace mount)
     PATCH  /api/jobs/{id}     -> rename title/fileName, flip active language
     PUT    /api/jobs/{id}/cv  -> autosave: replace cv or cvFr
+    POST   /api/jobs/{id}/motivation-letter -> AI Refresh of the letter
     DELETE /api/jobs/{id}     -> 204 (trash icon)
 
-AI is required for AI features: create/translate/integrate answer 503 with
+AI is required for AI features: create/translate/integrate/letter answer 503 with
 a readable detail when the model can't run — no fake fallback CVs. The
 scan itself never uses AI: the frontend computes chips/score live from
 `keywords` + the displayed CV; `to_card` runs the SAME rule at read time
@@ -39,6 +40,7 @@ from app.schemas.job import (
     TranslateResponse,
     IntegrateMissingRequest,
     IntegrateMissingResponse,
+    MotivationLetterResponse,
 )
 from app.schemas.profile import Experience, Project, SkillGroup
 
@@ -179,6 +181,18 @@ def clean_application_notes(raw) -> list[str]:
     return out
 
 
+def clean_motivation_letter(raw) -> str:
+    """Short professional letter: keep paragraph breaks, trim the edges.
+    Missing/invalid replies become an empty string (Refresh can fix it)."""
+    if not isinstance(raw, str):
+        return ""
+    text = raw.replace("\r\n", "\n").strip()
+    # Collapse runs of 3+ blank lines to one blank line.
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    return text[:6000]
+
+
 def validate_skill_groups(returned, source_groups: list) -> list[dict]:
     """Rule 9 — the model may regroup/reorder/rename groups, but the exact
     skill multiset must survive: none dropped, none invented, no duplicates."""
@@ -267,6 +281,8 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "  ],\n"
         '  "summary": "<80-120 word professional summary rewritten for '
         'THIS job>",\n'
+        '  "motivationLetter": "<200-300 word professional letter focused '
+        'on motivation and overall fit for THIS job>",\n'
         '  "experience": [ <subset of profile experience entries, see '
         "rules> ],\n"
         '  "projects": [ <subset of profile projects entries, see rules> '
@@ -281,8 +297,8 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "}\n\n"
         "## Hard rules\n"
         "1. Return ONLY title, company, keywords, application_notes, "
-        "summary, experience, projects, skillGroups. Never echo "
-        "contact, education, or certifications.\n"
+        "summary, motivationLetter, experience, projects, skillGroups. "
+        "Never echo contact, education, or certifications.\n"
         "2. keywords: scan the ENTIRE JD (intro, stack, "
         "responsibilities, required qualifications, and bonus/nice-to-have "
         "sections) and include EVERY concrete skill, tool, language, "
@@ -323,6 +339,12 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "APIs, Databases, Cloud & DevOps, Frontend & UI, Tools). Keep "
         "every skill from the profile without dropping or inventing "
         "skills.\n"
+        "10. motivationLetter: a short high-level professional letter "
+        "that MUST be 200-300 words (count them; never under 200), focused "
+        "on motivation and overall fit for THIS job. Use only facts already "
+        "present in the profile/CV; do not "
+        "try to mention every keyword; no invented names, dates, or "
+        "achievements; plain paragraphs separated by blank lines.\n"
     )
     text, events = call(prompt)
     raw = _parse_json(text)       # None / bad JSON / stray fences -> raises
@@ -370,6 +392,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "company": company_raw.strip(),
         "keywords": keywords,
         "application_notes": clean_application_notes(raw.get("application_notes")),
+        "motivation_letter": clean_motivation_letter(raw.get("motivationLetter")),
         "events": events,
     }
 
@@ -402,6 +425,24 @@ def row_ai_events(row: JobModel) -> list[dict]:
     return [e for e in raw.get("aiEvents", []) if isinstance(e, dict)]
 
 
+def row_motivation_letter(row: JobModel) -> str:
+    """AI letter (creation draft or the latest Refresh) — old rows have none."""
+    raw = row.analysis
+    if not isinstance(raw, dict):
+        return ""
+    value = raw.get("motivationLetter", "")
+    return value if isinstance(value, str) else ""
+
+
+def analysis_payload(row: JobModel) -> dict:
+    """The analysis JSONB as a dict — legacy bare keyword lists are wrapped
+    so a write never loses the stored keywords."""
+    raw = row.analysis
+    if isinstance(raw, dict):
+        return raw
+    return {"keywords": raw if isinstance(raw, list) else []}
+
+
 def to_response_job(row: JobModel) -> Job:
     return Job(
         id=row.id,
@@ -415,6 +456,7 @@ def to_response_job(row: JobModel) -> Job:
         fileName=row.file_name,
         keywords=[Keyword(**k) for k in row_keywords(row)],
         applicationNotes=row_notes(row),
+        motivationLetter=row_motivation_letter(row),
         aiEvents=row_ai_events(row),
     )
 
@@ -500,6 +542,7 @@ def create_job(
         analysis={
             "keywords": generated["keywords"],
             "applicationNotes": generated["application_notes"],
+            "motivationLetter": generated["motivation_letter"],
             "aiEvents": generated.get("events", []),
         },
         ai_used=True,  # DB column only — the API no longer exposes it
@@ -555,6 +598,12 @@ def patch_job(id: str, body: PatchJobRequest, db: Session = Depends(get_db)):
         job.file_name = body.fileName
     if body.language is not None:
         job.language = body.language
+    if body.motivationLetter is not None:
+        # JSONB: reassign the dict — in-place key edits are not tracked.
+        job.analysis = {
+            **analysis_payload(job),
+            "motivationLetter": body.motivationLetter.strip(),
+        }
 
     db.commit()
     db.refresh(job)
@@ -864,6 +913,76 @@ def integrate_missing(
               
 
 
+
+
+# AI motivation letter (API.md #13) — explicit Refresh only. Uses the CV the
+# user is currently editing (the active document) + the job description.
+@router.post("/{id}/motivation-letter", response_model=MotivationLetterResponse)
+def refresh_motivation_letter(id: str, db: Session = Depends(get_db)):
+    job = db.query(JobModel).filter(JobModel.id == id).first()
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"no job with id {id}",
+        )
+
+    if job.language == "fr" and job.cv_fr is not None:
+        source = job.cv_fr
+    else:
+        source = job.cv
+
+    events: list[dict] = []
+    try:
+        prompt = (
+            "Write a short motivation letter for this job. "
+            "Return ONLY raw JSON: {\"motivationLetter\": \"...\"}\n\n"
+            "## Job description\n" + job.description + "\n\n"
+            "## Candidate CV (only source of facts)\n"
+            + json.dumps(source) + "\n\n"
+            "## Application notes\n"
+            + json.dumps(row_notes(job)) + "\n\n"
+            "Rules:\n"
+            "- 180-220 words, first person, specific to this job.\n"
+            "- Focus on motivation and fit. Mention at most 1-2 relevant experiences "
+            "or projects (projects count when experience is limited) and a few key technologies. "
+            "Do not list everything from the CV.\n"
+            "- Use only facts from the CV, job description, or notes. Never invent anything.\n"
+            "- Write in the same language as the CV.\n"
+            "- Plain paragraphs, no markdown, no placeholders."
+                    )
+        text, events = call(prompt)
+        raw = _parse_json(text)
+        if not isinstance(raw, dict):
+            raise ValueError("reply is not a JSON object")
+        letter = clean_motivation_letter(raw.get("motivationLetter"))
+        if not letter:
+            raise ValueError("the model returned no letter")
+
+        # JSONB: reassign the dict — in-place key edits are not tracked.
+        job.analysis = {**analysis_payload(job), "motivationLetter": letter}
+        db.commit()
+        db.refresh(job)
+        return MotivationLetterResponse(motivationLetter=letter, aiEvents=events)
+    except AIError as e:
+        print(e)
+        db.rollback()
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": f"AI couldn't write the letter — {e}; nothing was changed.",
+                "aiEvents": e.events,
+            },
+        )
+    except Exception as e:
+        print(e)
+        db.rollback()
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": f"The letter reply couldn't be used — {e}; nothing was changed.",
+                "aiEvents": events,
+            },
+        )
 
 
 @router.delete("/{id}", status_code=204)
