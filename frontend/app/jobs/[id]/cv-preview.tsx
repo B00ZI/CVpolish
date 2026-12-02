@@ -92,7 +92,15 @@ function Editable({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  const [syncedValue, setSyncedValue] = useState(value);
   const skipBlur = useRef(false);
+
+  // An AI rewrite can replace the text while an editor is closed — adjust the
+  // draft during render so the next save can't write stale text back.
+  if (syncedValue !== value) {
+    setSyncedValue(value);
+    setDraft(value);
+  }
 
   function open() {
     setDraft(value);
@@ -102,7 +110,7 @@ function Editable({
 
   function commit() {
     const v = draft.trim();
-    if (v && v !== value) onSave(v);
+    if (v !== value) onSave(v); // empty is allowed — optional fields can be cleared
     skipBlur.current = true;
     setEditing(false);
   }
@@ -431,7 +439,7 @@ export function CvPreview({
                   )}
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 leading-snug">
                     {exp.bullets.map((b, i) => (
-                      <li key={i} className="group relative pr-4">
+                      <li key={`${i}-${b}`} className="group relative pr-4">
                         <Editable
                           block
                           value={b}
@@ -531,7 +539,7 @@ export function CvPreview({
                   )}
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 leading-snug">
                     {prj.bullets.map((b, i) => (
-                      <li key={i} className="group relative pr-4">
+                      <li key={`${i}-${b}`} className="group relative pr-4">
                         <Editable
                           block
                           value={b}
@@ -690,7 +698,7 @@ export function CvPreview({
           <Section title={L.certifications}>
             <ul className="space-y-0.5">
               {profile.certifications.map((cert, i) => (
-                <li key={i}>
+                <li key={`${i}-${cert.name}`}>
                   <Editable
                     className="font-semibold"
                     value={cert.name}

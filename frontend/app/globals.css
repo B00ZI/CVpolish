@@ -177,6 +177,16 @@
   .cv-add-row {
     display: none !important;
   }
+  /* Transient click highlights must never land in the saved PDF */
+  ::highlight(kw) {
+    background-color: transparent;
+    color: inherit;
+  }
+  .kw-hit,
+  .kw-hit-soft {
+    background: transparent !important;
+    color: inherit !important;
+  }
 }
 
 /* CV pane scrolls with no visible chrome — the sheet is the focus */

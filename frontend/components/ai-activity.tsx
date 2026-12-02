@@ -114,15 +114,13 @@ export function AiActivity({
                 key={`${e.provider}-${i}`}
                 className="flex items-center gap-2 text-xs"
               >
-                {e.status === "trying" ? (
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
-                ) : e.status === "ok" ? (
+                {e.status === "ok" ? (
                   <Check className="h-3 w-3 shrink-0 text-emerald-600" />
                 ) : (
                   <TriangleAlert className="h-3 w-3 shrink-0 text-red-500" />
                 )}
                 <span className="text-muted-foreground">
-                  {e.status === "ok" ? "Used" : e.status === "trying" ? "Trying" : "Failed"}
+                  {e.status === "ok" ? "Used" : "Failed"}
                 </span>
                 <span className="truncate font-medium text-foreground">
                   {NAMES[e.provider] ?? e.provider}

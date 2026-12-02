@@ -49,8 +49,10 @@ export function ProfileEditor() {
   const [profile, setProfile] = useState<MasterProfile>(emptyProfile);
   const [active, setActive] = useState<string>("contact");
   const [confirmReset, setConfirmReset] = useState(false);
-  const loaded = useRef(false);
+  const [loaded, setLoaded] = useState(false);
   const firstSave = useRef(true);
+  const editedBeforeLoad = useRef(false);
+  const skipNextSave = useRef(false);
 
   // Load the profile after mount (avoids hydration mismatch).
   useEffect(() => {
@@ -58,12 +60,14 @@ export function ProfileEditor() {
     loadProfile()
       .then((p) => {
         if (!alive) return;
-        setProfile(p);
-        loaded.current = true;
+        // Don't overwrite edits the owner made while the GET was in flight.
+        if (!editedBeforeLoad.current) setProfile(p);
+        else firstSave.current = false;
+        setLoaded(true);
       })
       .catch((e) => {
         if (!alive) return;
-        loaded.current = true;
+        setLoaded(true);
         toast.error("Can't reach the backend", { description: errMsg(e) });
       });
     return () => {
@@ -73,7 +77,11 @@ export function ProfileEditor() {
 
   // Autosave: debounced PUT of the whole profile.
   useEffect(() => {
-    if (!loaded.current) return;
+    if (!loaded) return;
+    if (skipNextSave.current) {
+      skipNextSave.current = false;
+      return;
+    }
     if (firstSave.current) {
       firstSave.current = false;
       return;
@@ -84,7 +92,7 @@ export function ProfileEditor() {
       );
     }, 500);
     return () => clearTimeout(t);
-  }, [profile]);
+  }, [profile, loaded]);
 
   // Scroll-spy for the side nav.
   useEffect(() => {
@@ -106,13 +114,17 @@ export function ProfileEditor() {
     return () => obs.disconnect();
   }, []);
 
-  const update: Update = (fn) => setProfile((p) => fn(p));
+  const update: Update = (fn) => {
+    if (!loaded) editedBeforeLoad.current = true;
+    setProfile((p) => fn(p));
+  };
 
   const completeness = profileCompleteness(profile);
 
   async function reset() {
     try {
       const fresh = await clearProfile();
+      skipNextSave.current = true; // don't immediately re-create an empty row
       setProfile(fresh);
       setConfirmReset(false);
       toast.success("Profile deleted", {

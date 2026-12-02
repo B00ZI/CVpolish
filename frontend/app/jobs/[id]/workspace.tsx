@@ -165,32 +165,33 @@ export function Workspace({ jobId }: { jobId: string }) {
   // Load the job from the backend (404/network error → not-found screen).
   useEffect(() => {
     let alive = true;
+    // A CV just created on /jobs/new hands its success notice over through
+    // sessionStorage. Take it on mount so a failed load can't leave it behind.
+    const raw = sessionStorage.getItem("cvpolish.aiNotice");
+    if (raw) {
+      sessionStorage.removeItem("cvpolish.aiNotice");
+      try {
+        const n = JSON.parse(raw) as {
+          title: string;
+          detail?: string;
+          events?: AiEvent[];
+        };
+        const notice: AiActivityState = {
+          phase: "success",
+          title: n.title,
+          detail: n.detail,
+          events: n.events ?? [],
+        };
+        window.setTimeout(() => setAiActivity(notice), 0);
+      } catch {
+        // ignore a malformed notice
+      }
+    }
     getJob(jobId)
       .then((j) => {
         if (!alive) return;
         setJob(j);
         setProfile(j.language === "fr" && j.cvFr ? j.cvFr : j.cv);
-        // A CV just created on /jobs/new hands its success notice over
-        // through sessionStorage, so it survives the redirect.
-        const raw = sessionStorage.getItem("cvpolish.aiNotice");
-        if (raw) {
-          sessionStorage.removeItem("cvpolish.aiNotice");
-          try {
-            const n = JSON.parse(raw) as {
-              title: string;
-              detail?: string;
-              events?: AiEvent[];
-            };
-            setAiActivity({
-              phase: "success",
-              title: n.title,
-              detail: n.detail,
-              events: n.events ?? [],
-            });
-          } catch {
-            // ignore a malformed notice
-          }
-        }
       })
       .catch(() => {
         if (!alive) return;
@@ -214,16 +215,19 @@ export function Workspace({ jobId }: { jobId: string }) {
     };
   }, []);
 
-  /** Optimistic small field change (title / fileName / language) + PATCH. */
+  /** Optimistic small field change (title / fileName / language) + PATCH,
+   *  rolled back if the server rejects it. */
   function patch(fields: {
     title?: string;
     fileName?: string;
     language?: Language;
   }) {
+    const before = job;
     setJob((prev) => (prev ? { ...prev, ...fields } : prev));
-    patchJob(jobId, fields).catch((e) =>
-      toast.error("Couldn't save", { description: errMsg(e) }),
-    );
+    patchJob(jobId, fields).catch((e) => {
+      if (before) setJob(before);
+      toast.error("Couldn't save", { description: errMsg(e) });
+    });
   }
 
   /** Persist a CV edit (inline edits + quick add) into the DISPLAYED
@@ -629,6 +633,7 @@ export function Workspace({ jobId }: { jobId: string }) {
             <LangToggle
               job={job}
               translating={translating}
+              disabled={polishing}
               onSwitch={switchLang}
               onTranslate={translate}
             />
@@ -725,11 +730,13 @@ export function Workspace({ jobId }: { jobId: string }) {
 function LangToggle({
   job,
   translating,
+  disabled,
   onSwitch,
   onTranslate,
 }: {
   job: Job;
   translating: boolean;
+  disabled: boolean;
   onSwitch: (lang: Language) => void;
   onTranslate: () => void;
 }) {
@@ -739,9 +746,11 @@ function LangToggle({
       <button
         type="button"
         title="Show English CV"
+        disabled={disabled}
         onClick={() => onSwitch("en")}
         className={cn(
           "px-2.5 py-1 text-xs transition-colors",
+          disabled && "opacity-50",
           job.language === "en"
             ? "bg-muted font-medium text-foreground"
             : "text-muted-foreground hover:text-foreground",
@@ -752,7 +761,7 @@ function LangToggle({
       <button
         type="button"
         title={frReady ? "Show French CV" : "Translate to French (AI)"}
-        disabled={translating}
+        disabled={translating || disabled}
         onClick={() => (frReady ? onSwitch("fr") : onTranslate())}
         className={cn(
           "flex items-center gap-1 px-2.5 py-1 text-xs transition-colors",
