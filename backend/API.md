@@ -60,7 +60,8 @@ on load instead of reading localStorage.
 ### The write patterns (only these, nothing fancier)
 
 1. **Debounced full-replace autosave.** Typing fires `PUT` with the whole
-   document 500 ms after the last keystroke. Full replace because one editor
+   document 500 ms after the last keystroke on `/profile`, 700 ms on the
+   workspace CV. Full replace because one editor
    edits one deep slice — per-field patching isn't worth it for a personal
    tool. Debounce turns hundreds of keystrokes into ~one request.
 2. **Explicit user action → one request.** "Reset", "Translate", "Ask AI"
@@ -278,7 +279,8 @@ Requests:
 ```ts
 type CreateJobRequest  = { description: string };                    // POST /api/jobs
 type PatchJobRequest   = { title?: string; fileName?: string;
-                           language?: Language };                    // PATCH /api/jobs/{id}
+                           language?: Language;
+                           motivationLetter?: string };             // PATCH /api/jobs/{id}
 type JobCvBody         = { cv: MasterProfile;
                            language?: Language };                    // PUT .../cv — which doc
 type TranslateRequest  = { target: "fr"; force?: boolean };          // POST .../translate
@@ -651,9 +653,9 @@ Requirements:
        candidate lacks; skip soft-skill clichés. `tier` required/optional,
        `aliases` spellings/phrasings of the SAME concept. Cleaned per 4b
        Rule 2; empty → fail. No cap — ~25 terms is normal.
-      - also return `application_notes`: 3-4 short strings for non-skill
+      - also return `application_notes`: up to 8 short strings for non-skill
         requirements (years, location, language, links/codes). Cleaned
-        (short strings, no duplicates, cap 6), stored in the same `analysis`
+        (short strings, no duplicates, cap 8), stored in the same `analysis`
         JSONB next to `keywords`, returned as `applicationNotes` and shown
         in the workspace's left panel. Display only — never part of the CV,
         never scored.
@@ -678,8 +680,8 @@ Requirements:
       freeze/fake fallback.
   5. Success: `createdAt = now`, `language = "en"`, `cvFr = null`,
      `fileName` unset, `analysis` column =
-     `{keywords, applicationNotes, motivationLetter}`, insert with
-     `ai_used = true` → `201`
+      `{keywords, applicationNotes, motivationLetter, aiEvents}`, insert with
+      `ai_used = true` → `201`
 - Response `201`: the full `Job` — `keywords`, `applicationNotes` and
   `motivationLetter` in place. No AI-status field: #6 is AI-required, so
   failure means no row.
@@ -694,7 +696,7 @@ Requirements:
 #### `GET /api/jobs/{id}`
 - Workspace mount — the whole screen renders from it. `200`: full `Job`
   (incl. `cv`, `cvFr`, `description`, `keywords`). Unknown →
-  `404 { "detail": "job not found" }`.
+  `404 { "detail": "no job with id <id>" }`.
 - `keywords` always exist — creation fails without them. No
   "no analysis yet" state, no separate analyze endpoint; the workspace
   scans client-side (4b Rule 5).
@@ -710,7 +712,7 @@ Requirements:
 - Response `200`: full `Job` (client may keep its local value).
 
 #### `PUT /api/jobs/{id}/cv`
-- The saved-CV autosave: debounced 500 ms after every inline edit on the
+- The saved-CV autosave: debounced 700 ms after every inline edit on the
   A4 CV, plus quick-adds and added/deleted bullets.
 - Body: `{ "cv": <full MasterProfile>, "language": "en" | "fr" }` —
   `language` says which document is being replaced; omitted → the job's
@@ -793,8 +795,8 @@ Requirements:
 - **Input:** the current saved CV (active document: `cv_fr` when
   `language = "fr"`, else `cv` — callers must flush pending autosave first)
   + the job description + `applicationNotes` as non-skill context.
-- **Prompt:** 200-300 words, first person, focused on motivation and
-  overall fit; only facts from the CV/JD/notes (never invent names, dates,
+- **Prompt:** 180-220 words, first person, focused on motivation and
+  overall fit (the creation draft is 200-300); only facts from the CV/JD/notes (never invent names, dates,
   achievements or contacts); same language as the CV; plain paragraphs, no
   markdown/placeholders.
 - **Save:** validate the raw JSON + non-empty letter → reassign `analysis`
