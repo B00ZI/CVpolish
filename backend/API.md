@@ -640,7 +640,9 @@ Requirements:
         JD codes/phrases woven in naturally (no "Mentioning X").
         `skillGroups` may be regrouped/reordered/renamed, but the exact
         skill multiset must survive — `validate_skill_groups()` rejects
-        drops, inventions and duplicates (503, no row).
+        drops, inventions and duplicates (503, no row). A one-character
+        typo of a real skill (bcryp/bcrypt) is repaired to the profile's
+        exact spelling instead of discarding an otherwise usable CV.
      - also return `title` (from the JD) and `company` (detect if present)
      - also return **`keywords: [{term, aliases, tier}]`** — scan the
        ENTIRE JD (intro, stack, responsibilities, required, bonus) and

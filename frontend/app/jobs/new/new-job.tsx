@@ -28,7 +28,11 @@ function generationError(e: unknown): { title: string; description: string } {
         ? "Generation timed out"
         : /quota|rate limit/i.test(detail)
           ? "AI quota reached"
-          : "AI is busy right now";
+          : /high demand|busy|overloaded/i.test(detail)
+            ? "AI is busy right now"
+            : /reply couldn't be used/i.test(detail)
+              ? "AI reply wasn't usable"
+              : "AI couldn't finish the CV";
       return { title, description: detail };
     }
     if (e.status === 404) {

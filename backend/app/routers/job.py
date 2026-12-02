@@ -16,6 +16,7 @@ for the home list (API.md §4b — change both sides in one commit).
 """
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 from datetime import datetime, timezone
 from uuid import uuid4
 from app.core.ai import AIError, call
@@ -195,15 +196,53 @@ def clean_motivation_letter(raw) -> str:
 
 def validate_skill_groups(returned, source_groups: list) -> list[dict]:
     """Rule 9 — the model may regroup/reorder/rename groups, but the exact
-    skill multiset must survive: none dropped, none invented, no duplicates."""
+    skill multiset must survive: none dropped, none invented, no duplicates.
+    A one-character typo (bcryp/bcrypt) is repaired to the profile's spelling
+    instead of discarding an otherwise usable CV."""
     if not isinstance(returned, list):
         raise ValueError("skillGroups must be a list")
-    groups = [SkillGroup(**g) for g in returned]
 
     def key(s):
         return " ".join(str(s).split()).casefold()
 
     before = Counter(key(s) for g in source_groups for s in g.get("skills", []))
+    canonical = {}
+    for g in source_groups:
+        for s in g.get("skills", []):
+            canonical.setdefault(key(s), str(s))
+
+    fixed = []
+    for g in returned:
+        if not isinstance(g, dict):
+            raise ValueError("skillGroups must be a list of objects")
+        item = dict(g)
+        item["skills"] = [str(s) for s in g.get("skills", [])]
+        fixed.append(item)
+
+    after = Counter(key(s) for g in fixed for s in g["skills"])
+    short = Counter({d: before[d] - after[d] for d in before if before[d] > after[d]})
+
+    for g in fixed:
+        for i, s in enumerate(g["skills"]):
+            k = key(s)
+            if k in before or not short:
+                continue
+            matches = [
+                (SequenceMatcher(None, k, d).ratio(), d)
+                for d in short
+                if abs(len(k) - len(d)) <= 1
+                and SequenceMatcher(None, k, d).ratio() >= 0.9
+            ]
+            if len(matches) != 1:
+                continue
+            best = matches[0][1]
+            print(f"skillGroups: repaired typo {s!r} -> {canonical[best]!r}")
+            g["skills"][i] = canonical[best]
+            short[best] -= 1
+            if short[best] == 0:
+                del short[best]
+
+    groups = [SkillGroup(**g) for g in fixed]
     after = Counter(key(s) for g in groups for s in g.skills)
     dropped = list((before - after).elements())
     invented = list((after - before).elements())
@@ -338,7 +377,8 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "skills into categories suited to this JD (such as Backend & "
         "APIs, Databases, Cloud & DevOps, Frontend & UI, Tools). Keep "
         "every skill from the profile without dropping or inventing "
-        "skills.\n"
+        "skills. Copy each skill string exactly as written — never "
+        "retype, shorten or 'fix' its spelling (Bcrypt, not Bcryp).\n"
         "10. motivationLetter: a short high-level professional letter "
         "that MUST be 200-300 words (count them; never under 200), focused "
         "on motivation and overall fit for THIS job. Use only facts already "
