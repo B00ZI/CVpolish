@@ -130,7 +130,8 @@ def score_keywords(cv_data: dict, keywords: list) -> tuple[int, int, int]:
     required = [k for k in keywords if (k or {}).get("tier") == "required"]
     found = sum(1 for k in required if keyword_hit(text, k))
     total = len(required)
-    score = round(found / total * 100) if total else 0
+    # JS Math.round parity (Python round() is banker's) — both sides must agree.
+    score = int(found / total * 100 + 0.5) if total else 0
     return score, found, total - found
 
 
@@ -282,7 +283,7 @@ def _structural_intent(prompt: str) -> tuple[bool, bool]:
 # ---------- the generation seam ----------
 
 
-def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
+def generate_job(body: CreateJobRequest, profile_data: dict, events_out: list | None = None) -> dict:
     """The ONE place the job's CV is born. AI is required: the model reads
     profile + JD and returns {title, company, summary, keywords, experience,
     projects}; code merges the verbatim parts, drops any entry whose id
@@ -387,6 +388,8 @@ def generate_job(body: CreateJobRequest, profile_data: dict) -> dict:
         "achievements; plain paragraphs separated by blank lines.\n"
     )
     text, events = call(prompt)
+    if events_out is not None:
+        events_out.extend(events)  # keep attempts even if validation fails
     raw = _parse_json(text)       # None / bad JSON / stray fences -> raises
     if not isinstance(raw, dict):
         raise ValueError("reply is not a JSON object")
@@ -551,8 +554,8 @@ def create_job(
     # AI is required: any model/validation failure -> honest 503, NO row.
     events: list[dict] = []
     try:
-        generated = generate_job(body, frozen)
-        events = generated.get("events", [])
+        generated = generate_job(body, frozen, events)
+        events = generated.get("events", events)
     except AIError as e:
         print(e)
         return JSONResponse(
@@ -756,7 +759,9 @@ def translate_job(
             out_ids = [x.get("id") for x in (data.get(key) or [])]
             if src_ids != out_ids:
                 raise ValueError(f"{key} structure changed")
-        validate_skill_groups(data.get("skillGroups"), source.get("skillGroups", []))
+        data["skillGroups"] = validate_skill_groups(
+            data.get("skillGroups"), source.get("skillGroups", [])
+        )
         for key in ("phone", "email", "github", "linkedin", "portfolio"):
             if (source.get("contact") or {}).get(key) != (data.get("contact") or {}).get(key):
                 raise ValueError(f"contact {key} changed")

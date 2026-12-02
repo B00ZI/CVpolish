@@ -398,8 +398,9 @@ suffix: (?![a-z0-9])     if t[-1] is alphanumeric     (so "git" can't end mid-wo
 - **missing** = `tier: "required"` keyword with no hit
 - **optional** keywords are NEVER missing and NEVER count in the score —
   they render as an orange chip when absent ("nice to have")
-- `score` = `round(found / (found + missing) * 100)`; `0` when there are no
-  required keywords
+- `score` = `Math.round(found / (found + missing) * 100)` — halves round up
+  (backend uses `int(x + 0.5)` for parity with the JS frontend); `0` when
+  there are no required keywords
 
 **Rule 5 — who runs it, when:**
 

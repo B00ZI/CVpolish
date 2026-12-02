@@ -80,23 +80,32 @@ export function Workspace({ jobId }: { jobId: string }) {
   // Debounced PATCH of manual motivation-letter edits.
   const letterTimer = useRef<number | null>(null);
   const pendingLetter = useRef<string | null>(null);
-  const letterInflight = useRef<Promise<void> | null>(null);
+  const letterInflight = useRef<Promise<boolean> | null>(null);
 
-  /** Push the latest pending edit to the server (if any). AI actions await
-   *  this first so they never read a stale document. */
-  function flushSave(): Promise<void> {
+  /** Push the latest pending edit to the server. Returns false on failure —
+   *  AI actions must abort then instead of reading a stale document. */
+  function flushSave(): Promise<boolean> {
     if (saveTimer.current) {
       clearTimeout(saveTimer.current);
       saveTimer.current = null;
     }
     const pending = pendingSave.current;
-    if (!pending) return Promise.resolve();
+    if (!pending) return Promise.resolve(true);
     pendingSave.current = null;
     return putCv(jobId, pending.doc, pending.lang)
-      .then(() => undefined)
+      .then(() => true)
       .catch((e) => {
         toast.error("Couldn't save the CV", { description: errMsg(e) });
+        return false;
       });
+  }
+
+  function abortForUnsavedEdits() {
+    setAiActivity({
+      phase: "error",
+      title: "Couldn't save your edits",
+      detail: "The AI didn't run — your latest changes weren't saved.",
+    });
   }
 
   function scheduleSave(doc: MasterProfile, lang: Language) {
@@ -105,18 +114,19 @@ export function Workspace({ jobId }: { jobId: string }) {
     saveTimer.current = window.setTimeout(() => void flushSave(), 700);
   }
 
-  function flushLetter(): Promise<void> {
+  function flushLetter(): Promise<boolean> {
     if (letterTimer.current) {
       clearTimeout(letterTimer.current);
       letterTimer.current = null;
     }
     const text = pendingLetter.current;
-    if (text === null) return Promise.resolve();
+    if (text === null) return Promise.resolve(true);
     pendingLetter.current = null;
     const p = patchJob(jobId, { motivationLetter: text })
-      .then(() => undefined)
+      .then(() => true)
       .catch((e) => {
         toast.error("Couldn't save the letter", { description: errMsg(e) });
+        return false;
       });
     letterInflight.current = p;
     return p.finally(() => {
@@ -258,7 +268,10 @@ export function Workspace({ jobId }: { jobId: string }) {
       detail: "Free models can take a minute.",
     });
     try {
-      await flushSave(); // AI must read the latest edits
+      if (!(await flushSave())) {
+        abortForUnsavedEdits();
+        return;
+      }
       const r = await translateJob(job.id);
       setJob((prev) =>
         prev ? { ...prev, cvFr: r.cvFr, language: r.language } : prev,
@@ -304,9 +317,12 @@ export function Workspace({ jobId }: { jobId: string }) {
       detail: "Free models can take a minute.",
     });
     try {
-      await flushLetter();
+      const letterSaved = await flushLetter();
       if (letterInflight.current) await letterInflight.current;
-      await flushSave(); // the letter is based on the latest CV edits
+      if (!letterSaved || !(await flushSave())) {
+        abortForUnsavedEdits();
+        return;
+      }
       const r = await refreshMotivationLetter(job.id);
       setJob((prev) =>
         prev ? { ...prev, motivationLetter: r.motivationLetter } : prev,
@@ -546,7 +562,10 @@ export function Workspace({ jobId }: { jobId: string }) {
       detail: "Free models can take a minute.",
     });
     try {
-      await flushSave(); // AI must read the latest edits
+      if (!(await flushSave())) {
+        abortForUnsavedEdits();
+        return;
+      }
       const r = await integrateJob(job.id, prompt, job.language);
       setJob((prev) =>
         prev ? { ...prev, cv: r.cv, cvFr: r.cvFr } : prev,
