@@ -252,7 +252,7 @@ type Job = {
                                     // (those are computed live from these + cv text)
   applicationNotes: string[];      // non-skill requirements from the JD (years,
                                     // location, language, links/codes) — display only
-  motivationLetter: string;        // 200-300 word AI draft from create; "" for
+  motivationLetter: string;        // 180-220 word AI draft from create; "" for
                                     // old rows; editable (PATCH) and refreshable (#13)
   aiEvents: AiEvent[];             // model attempts from create (display only)
   // Legacy fields from old browser data: NOT part of the API. The backend
@@ -661,7 +661,7 @@ Requirements:
         in the workspace's left panel. Display only — never part of the CV,
         never scored.
       - also return **`motivationLetter`**: a short high-level professional
-        letter that MUST be 200-300 words (never under 200), focused on
+        letter that MUST be 180-220 words (never under 180), focused on
         motivation and overall fit, using
         only profile facts and not stuffing every keyword. Cleaned (trimmed,
         blank-line runs collapsed, 6k char cap; missing → `""`), stored in
@@ -797,7 +797,7 @@ Requirements:
   `language = "fr"`, else `cv` — callers must flush pending autosave first)
   + the job description + `applicationNotes` as non-skill context.
 - **Prompt:** 180-220 words, first person, focused on motivation and
-  overall fit (the creation draft is 200-300); only facts from the CV/JD/notes (never invent names, dates,
+  overall fit (same as the creation draft); only facts from the CV/JD/notes (never invent names, dates,
   achievements or contacts); same language as the CV; plain paragraphs, no
   markdown/placeholders.
 - **Save:** validate the raw JSON + non-empty letter → reassign `analysis`
@@ -909,7 +909,8 @@ the detail. Never a fake CV, never a silent no-op `200`, never a raw `500`.
 
 **AI attempts (`aiEvents`):** `core/ai.py` collects one event per terminal
 model attempt (`{"provider": "...", "status": "failed|ok", "reason": "..."}`)
-while the fallback loop runs. The three AI endpoints return the full list in
+while the fallback loop runs — including candidates skipped for a missing key
+or an expired deadline. The three AI endpoints return the full list in
 the final response: `Job` (create, also stored in the `analysis` JSONB so the
 workspace can show it after redirect), `TranslateResponse` and
 `IntegrateResponse`. A `503` response body is

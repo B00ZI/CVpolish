@@ -10,7 +10,10 @@ class Settings:
     GROQ_API_KEY: str = os.environ.get("GROQ_API_KEY", "")
 
     
-    CORS_ORIGINS_RAW: str = os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    CORS_ORIGINS_RAW: str = (
+        os.environ.get("CORS_ORIGINS", "").strip()
+        or "http://localhost:3000,http://127.0.0.1:3000"
+    )
     
     @property
     def ALLOWED_ORIGINS(self) -> list[str]:

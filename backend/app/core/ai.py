@@ -100,10 +100,12 @@ def call(prompt) -> tuple[str, list[dict]]:
 
     for name, kind, key, model, base_url in CANDIDATES:
         if not key:
+            events.append({"provider": name, "status": "failed", "reason": "no API key configured"})
             continue
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            break
+            events.append({"provider": name, "status": "failed", "reason": "AI request timed out"})
+            continue
         seconds = min(PER_MODEL_SECONDS, max(1, int(remaining)))
         try:
             text = (

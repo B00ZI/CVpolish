@@ -7,7 +7,7 @@ leaves. Field names are camelCase — identical to the frontend types.
 from typing import Literal, List, Optional
 from pydantic import BaseModel, Field
 
-from app.schemas.profile import MasterProfileResponse, ProfileBase
+from app.schemas.profile import MasterProfileResponse
 
 Language = Literal["en", "fr"]
 
@@ -34,7 +34,7 @@ class JobCvBody(BaseModel):
     """Body of PUT /api/jobs/{id}/cv — the whole edited frozen CV,
     full replace. `language` picks which document is replaced
     (omitted = the job's active one)."""
-    cv: ProfileBase
+    cv: MasterProfileResponse
     language:  Optional[Language] = None
 
 

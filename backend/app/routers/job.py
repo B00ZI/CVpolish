@@ -321,7 +321,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict, events_out: list | 
         "  ],\n"
         '  "summary": "<80-120 word professional summary rewritten for '
         'THIS job>",\n'
-        '  "motivationLetter": "<200-300 word professional letter focused '
+        '  "motivationLetter": "<180-220 word professional letter focused '
         'on motivation and overall fit for THIS job>",\n'
         '  "experience": [ <subset of profile experience entries, see '
         "rules> ],\n"
@@ -381,7 +381,7 @@ def generate_job(body: CreateJobRequest, profile_data: dict, events_out: list | 
         "skills. Copy each skill string exactly as written — never "
         "retype, shorten or 'fix' its spelling (Bcrypt, not Bcryp).\n"
         "10. motivationLetter: a short high-level professional letter "
-        "that MUST be 200-300 words (count them; never under 200), focused "
+        "that MUST be 180-220 words (count them; never under 180), focused "
         "on motivation and overall fit for THIS job. Use only facts already "
         "present in the profile/CV; do not "
         "try to mention every keyword; no invented names, dates, or "
@@ -444,8 +444,8 @@ def generate_job(body: CreateJobRequest, profile_data: dict, events_out: list | 
 
 
 def row_keywords(row: JobModel) -> list:
-    """analysis JSONB holds {keywords, applicationNotes}. Bare lists from
-    older rows still read as keywords."""
+    """analysis JSONB holds {keywords, applicationNotes, motivationLetter,
+    aiEvents}. Bare lists from older rows still read as keywords."""
     raw = row.analysis
     if isinstance(raw, dict):
         raw = raw.get("keywords")
@@ -862,8 +862,11 @@ def integrate_missing(
          data = MasterProfileResponse(**raw).model_dump()
 
          # Locked sections: contact, education, certifications never change.
+         # Normalize the stored row first — legacy JSONB may lack optional keys
+         # that Pydantic fills with None, which would trip a spurious 503.
+         source_norm = MasterProfileResponse(**source).model_dump()
          for key in ("contact", "education", "certifications"):
-             if data.get(key) != source.get(key):
+             if data.get(key) != source_norm.get(key):
                  raise ValueError(f"{key} must not change")
 
          # Structure guard: an entry may be dropped or added only when the
