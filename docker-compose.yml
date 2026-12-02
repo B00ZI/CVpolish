@@ -23,6 +23,12 @@ services:
       - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg2://user:password@db:5432/CVpolish}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     depends_on:
       db:
         condition: service_healthy
@@ -44,12 +50,15 @@ services:
       # Inlined into client code at dev-server start / build time.
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     develop:
       watch:
         # Rebuild the image when dependencies change (new npm packages).
         - action: rebuild
           path: ./frontend/package.json
+        - action: rebuild
+          path: ./frontend/package-lock.json
         # Sync source files; writes happen from inside the container,
         # so Next.js file watching / hot reload actually works.
         - action: sync
