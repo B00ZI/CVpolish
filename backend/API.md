@@ -277,6 +277,9 @@ type JobCard = {                   // GET /api/jobs — light, never ships cv/de
 Requests:
 
 ```ts
+type FillProfileRequest  = { text: string };                         // POST /api/profile/fill
+type FillProfileResponse = { profile: MasterProfile;
+                             aiEvents: AiEvent[] };                  // client merges missing fields
 type CreateJobRequest  = { description: string };                    // POST /api/jobs
 type PatchJobRequest   = { title?: string; fileName?: string;
                            language?: Language;
@@ -573,7 +576,7 @@ Requirements:
 
 ## 5. Endpoints, page by page
 
-### Page 1 — Profile (`/profile`) — 3 endpoints, no AI
+### Page 1 — Profile (`/profile`) — 4 endpoints, one explicit AI action
 
 #### `GET /api/profile`
 - On mount. No body. Unknown profile → `200` with the **empty structure**
@@ -594,6 +597,17 @@ Requirements:
 }
 ```
 
+#### `POST /api/profile/fill`  ⚡ AI — explicit button only
+- Fast alternative to a PDF parser: the owner pastes text copied from an
+  existing CV. Body: `{ "text": string }` (trimmed, max 50k; blank → `422`).
+- The model extracts a **proposal** in the exact `MasterProfile` shape using
+  only stated facts; unknown strings/lists stay empty. `200` returns
+  `{ profile, aiEvents }`. **No DB write here** — the client merges only
+  missing fields into its current profile, then the normal debounced `PUT`
+  saves the result. This endpoint cannot overwrite filled fields.
+- AI failure / unusable reply → `503` with readable `detail` + `aiEvents`;
+  current profile is untouched.
+
 #### `PUT /api/profile`
 - Debounced autosave of every edit. Body: full `MasterProfile`. Response
   `200`: stored profile with fresh `updatedAt`. **Full replace** — replace
@@ -608,7 +622,8 @@ Requirements:
   returned object as its new state.)
 
 (There is no `POST /api/profile/extract-intelligence` — #4 was retired
-2026-11-22. Keywords are per-job now; the profile page has no AI buttons.)
+2026-11-22. Keywords are per-job now. The only profile AI action is the
+explicit text-fill button above — never automatic on load.)
 
 ### Page 2 — Home (`/`) + New CV (`/jobs/new`)
 
@@ -859,6 +874,7 @@ only the storage behind them changes.
 | 11 | POST | `/api/jobs/{id}/integrate-missing` | **yes** (failure → 503, nothing changed) | Workspace |
 | 12 | POST | `/api/jobs/{id}/translate` | **yes** (cache reuse = 200; failure → 503) | Workspace |
 | 13 | POST | `/api/jobs/{id}/motivation-letter` | **yes** (failure → 503, letter unchanged) | Workspace |
+| 14 | POST | `/api/profile/fill` | **yes** (failure → 503, nothing changed) | Profile |
 
 ### Build order (agreed 2026-11-10; COMPLETED — kept as history)
 
@@ -890,7 +906,7 @@ card counts at read; AI failures → 503.
 
 ## Appendix — Error policy (replaces the old fallback inventory)
 
-**AI-required endpoints (#6, #11, #12, #13):** a **provider fallback loop** runs
+**AI-required endpoints (#6, #11, #12, #13, #14):** a **provider fallback loop** runs
 first — 6 free candidates in order (Gemini flash-lite → Gemini flash → Groq
 gpt-oss-120b → Groq gpt-oss-20b → Groq qwen → Gemini flash-2), 10 s each,
 60 s total. Most failures return early, so later candidates still get a

@@ -7,6 +7,7 @@ leaves. Field names are camelCase — identical to the frontend types.
 from typing import Literal, List, Optional
 from pydantic import BaseModel, Field
 
+from app.schemas.common import AiEvent
 from app.schemas.profile import MasterProfileResponse
 
 Language = Literal["en", "fr"]
@@ -57,13 +58,6 @@ class Keyword(BaseModel):
     term: str
     aliases: List[str] = []
     tier: Literal["required", "optional"] = "required"
-
-
-class AiEvent(BaseModel):
-    """One model attempt from the free-provider fallback loop."""
-    provider: str
-    status: str
-    reason: Optional[str] = None
 
 
 class JobCard(BaseModel):
