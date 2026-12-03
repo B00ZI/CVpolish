@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CVPolish — Tailor your CV to any job</title>
+  <meta name="description" content="CVPolish keeps one master profile and rewrites your CV for each job posting. Live keyword scan, AI editor, French version, clean A4 PDF." />
+  <meta name="theme-color" content="#18181b" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="CVPolish — Your CV, tailored to the job" />
+  <meta property="og:description" content="One master profile in, a job-tailored CV out. Free AI models, live keyword scan, French version and clean A4 PDF." />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Cpath d='M16 6l2.3 6.1L24.5 14.5l-6.2 2.4L16 23l-2.3-6.1L7.5 14.5l6.2-2.4L16 6z' fill='white'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;450;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ["Geist", "ui-sans-serif", "system-ui", "sans-serif"],
+            mono: ["Geist Mono", "ui-monospace", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Demo buttons point at localhost until a public demo is hosted.
+       Installer buttons point at the GitHub README install section. */
+
+    html { -webkit-font-smoothing: antialiased; }
+
+    a:focus-visible,
+    button:focus-visible {
+      outline: 2px solid rgb(16 185 129);
+      outline-offset: 3px;
+      border-radius: 4px;
+    }
+
+    /* Soft dotted backdrop behind the hero, faded at the edges */
+    .mock-grid {
+      background-image: radial-gradient(circle at 1px 1px, rgb(24 24 27 / 0.10) 1px, transparent 0);
+      background-size: 22px 22px;
+      mask-image: radial-gradient(ellipse 75% 60% at 50% 30%, #000 35%, transparent 78%);
+      -webkit-mask-image: radial-gradient(ellipse 75% 60% at 50% 30%, #000 35%, transparent 78%);
+    }
+
+    .rise { animation: rise 700ms cubic-bezier(0.215, 0.61, 0.355, 1) both; }
+    .rise-1 { animation-delay: 80ms; }
+    .rise-2 { animation-delay: 160ms; }
+    .rise-3 { animation-delay: 240ms; }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    .step:hover .step-num { color: rgb(24 24 27); }
+    .step:hover .step-arrow { transform: translateX(3px); }
+    .step-arrow { transition: transform 200ms ease; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .rise { animation: none; }
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+
+<body class="bg-white font-sans text-zinc-900 selection:bg-emerald-200/60">
+
+  <!-- ============================== NAV ============================== -->
+  <header class="sticky top-0 z-40 border-b border-zinc-200/70 bg-white/80 backdrop-blur-md">
+    <div class="mx-auto flex h-14 max-w-6xl items-center justify-between px-5">
+      <a href="#top" class="flex items-center gap-2">
+        <span class="grid h-7 w-7 place-items-center rounded-lg bg-zinc-900 text-white">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5">
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+            <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" />
+          </svg>
+        </span>
+        <span class="text-[15px] font-semibold tracking-tight">CVPolish</span>
+      </a>
+
+      <nav class="flex items-center gap-1 sm:gap-6">
+        <a href="#how" class="hidden text-sm text-zinc-500 transition-colors hover:text-zinc-900 sm:block">How to use</a>
+        <a href="#install" class="hidden text-sm text-zinc-500 transition-colors hover:text-zinc-900 sm:block">Install</a>
+        <a href="https://github.com/B00ZI/CVpolish" class="hidden text-sm text-zinc-500 transition-colors hover:text-zinc-900 sm:block">Source</a>
+        <a href="http://localhost:3000" class="rounded-full bg-zinc-900 px-3.5 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-zinc-700">
+          Try demo
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+
+    <!-- ============================== HERO ============================== -->
+    <section class="relative overflow-hidden">
+      <div class="pointer-events-none absolute inset-0 -z-10 mock-grid"></div>
+
+      <div class="mx-auto max-w-6xl px-5 pb-16 pt-14 sm:pt-20 lg:pb-24 lg:pt-24">
+        <div class="grid items-center gap-14 lg:grid-cols-[1.02fr_1fr] lg:gap-12">
+
+          <!-- Left: pitch -->
+          <div class="rise">
+            <div class="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1 text-[12px] text-zinc-600 shadow-sm">
+              <span class="relative flex h-1.5 w-1.5">
+                <span class="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-70"></span>
+                <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+              </span>
+              Personal project · free AI models only
+            </div>
+
+            <h1 class="mt-5 text-[2.6rem] font-semibold leading-[1.04] tracking-[-0.03em] sm:text-6xl">
+              Your CV, tailored<br class="hidden sm:block" />
+              to the job.
+            </h1>
+
+            <p class="mt-5 max-w-xl text-[15px] leading-relaxed text-zinc-500 sm:text-base">
+              Paste a job description and CVPolish rewrites your CV from one master
+              profile, scores it against the posting's keywords, writes a short
+              motivation letter, and prints a clean A4 PDF. One click turns it French.
+            </p>
+
+            <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <a href="http://localhost:3000"
+                 class="group inline-flex items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-sm font-medium text-white shadow-lg shadow-zinc-900/15 transition-all hover:bg-zinc-700 hover:shadow-zinc-900/20">
+                Try the live demo
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4 transition-transform group-hover:translate-x-0.5">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </a>
+              <a href="https://github.com/B00ZI/CVpolish#one-command-install"
+                 class="inline-flex items-center justify-center gap-2 rounded-full border border-zinc-300 bg-white px-6 py-3 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-400 hover:bg-zinc-50">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                  <path d="M12 3v12M7 10l5 5 5-5M4 21h16" />
+                </svg>
+                Get the installer
+              </a>
+            </div>
+
+            <p class="mt-3 text-[12.5px] text-zinc-400">
+              Windows + Unix · Docker Desktop · one free Gemini or Groq key
+            </p>
+
+            <dl class="mt-9 flex flex-wrap gap-x-8 gap-y-3 border-t border-zinc-200/80 pt-6 text-[12.5px] text-zinc-500">
+              <div class="flex items-center gap-2">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 text-emerald-600">
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+                Free Gemini &amp; Groq models
+              </div>
+              <div class="flex items-center gap-2">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 text-emerald-600">
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+                Live keyword scan
+              </div>
+              <div class="flex items-center gap-2">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 text-emerald-600">
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+                EN → FR in one click
+              </div>
+            </dl>
+          </div>
+
+          <!-- Right: app mockup (pure HTML, mirrors the real workspace) -->
+          <div class="rise rise-2 relative">
+            <div class="pointer-events-none absolute -inset-8 -z-10 rounded-[3rem] bg-gradient-to-b from-zinc-100 via-white to-transparent"></div>
+
+            <div class="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl shadow-zinc-900/10 ring-1 ring-zinc-900/[0.03]">
+              <!-- window chrome -->
+              <div class="flex items-center justify-between border-b border-zinc-100 px-4 py-2.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="h-2 w-2 rounded-full bg-zinc-200"></span>
+                  <span class="h-2 w-2 rounded-full bg-zinc-200"></span>
+                  <span class="h-2 w-2 rounded-full bg-zinc-200"></span>
+                </div>
+                <div class="flex items-center gap-3 text-[10px] text-zinc-400">
+                  <span class="font-medium text-zinc-700">Your CVs</span>
+                  <span>Profile</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] sm:p-4">
+                <!-- left column: score + keyword scan -->
+                <div class="space-y-2.5">
+                  <div class="rounded-xl border border-zinc-200 p-3">
+                    <div class="flex items-start justify-between">
+                      <div>
+                        <p class="text-[10px] font-medium text-zinc-400">Frontend Developer</p>
+                        <p class="text-[11px] font-medium tracking-tight text-zinc-800">Northwind Labs</p>
+                      </div>
+                      <div class="text-right">
+                        <p class="text-xl font-semibold leading-none tracking-tight">83<span class="text-[11px] font-medium text-zinc-400">%</span></p>
+                        <p class="mt-1 text-[9px] text-zinc-400">match</p>
+                      </div>
+                    </div>
+                    <div class="mt-3 h-1 overflow-hidden rounded-full bg-zinc-100">
+                      <div class="h-full w-[83%] rounded-full bg-zinc-900"></div>
+                    </div>
+                    <div class="mt-2.5 flex items-center gap-2 text-[9px]">
+                      <span class="rounded-full border border-emerald-200 px-2 py-0.5 text-emerald-700">5 covered</span>
+                      <span class="rounded-full border border-red-200 px-2 py-0.5 text-red-600">1 missing</span>
+                    </div>
+                  </div>
+
+                  <div class="rounded-xl border border-zinc-200 p-3">
+                    <div class="flex items-center justify-between">
+                      <p class="text-[10px] font-medium text-zinc-700">Keyword scan</p>
+                      <span class="text-[9px] text-zinc-400">live</span>
+                    </div>
+
+                    <div class="mt-2.5">
+                      <div class="flex items-center gap-1.5">
+                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                        <p class="text-[9px] font-medium text-zinc-500">You already have</p>
+                        <span class="text-[9px] text-zinc-400">5</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap gap-1">
+                        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] text-emerald-700">React</span>
+                        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] text-emerald-700">TypeScript</span>
+                        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] text-emerald-700">Next.js</span>
+                        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] text-emerald-700">Tailwind CSS</span>
+                        <span class="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] text-emerald-700">Git</span>
+                      </div>
+                    </div>
+
+                    <div class="mt-2.5">
+                      <div class="flex items-center gap-1.5">
+                        <span class="h-1.5 w-1.5 rounded-full bg-red-500"></span>
+                        <p class="text-[9px] font-medium text-zinc-500">Missing from your data</p>
+                        <span class="text-[9px] text-red-500">1</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap gap-1">
+                        <span class="rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5 text-[9px] text-red-600">Agile</span>
+                      </div>
+                    </div>
+
+                    <div class="mt-2.5">
+                      <div class="flex items-center gap-1.5">
+                        <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+                        <p class="text-[9px] font-medium text-zinc-500">Nice to have</p>
+                        <span class="text-[9px] text-zinc-400">2</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap gap-1">
+                        <span class="rounded-md border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-[9px] text-orange-600">Docker</span>
+                        <span class="rounded-md border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-[9px] text-orange-600">GraphQL</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-2 text-[10px] font-medium text-white">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3 w-3">
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+                    </svg>
+                    Polish with AI
+                  </div>
+                </div>
+
+                <!-- right column: A4 sheet -->
+                <div class="relative overflow-hidden rounded-lg border border-zinc-200 bg-white p-3 shadow-sm sm:p-4">
+                  <div class="text-center">
+                    <p class="text-[13px] font-semibold tracking-tight text-zinc-900">Alex Martin</p>
+                    <p class="mt-0.5 text-[8px] uppercase tracking-[0.14em] text-zinc-500">Full-Stack Developer</p>
+                    <p class="mt-1 text-[7px] text-zinc-400">alex.martin@mail.com · Paris, FR · github.com/alexmartin</p>
+                  </div>
+
+                  <div class="mt-3">
+                    <p class="border-b border-zinc-200 pb-0.5 text-[7.5px] font-semibold uppercase tracking-[0.12em] text-zinc-700">Summary</p>
+                    <p class="mt-1.5 text-[7.5px] leading-[1.55] text-zinc-600">
+                      Full-stack developer focused on React and TypeScript. Built and shipped
+                      REST APIs serving 12k daily users, cutting page load by 38%.
+                    </p>
+                  </div>
+
+                  <div class="mt-3">
+                    <p class="border-b border-zinc-200 pb-0.5 text-[7.5px] font-semibold uppercase tracking-[0.12em] text-zinc-700">Experience</p>
+                    <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                      <p class="text-[8px] font-semibold text-zinc-800">Frontend Developer · TechNova</p>
+                      <p class="shrink-0 text-[6.5px] text-zinc-400">Jan 2024 — Present</p>
+                    </div>
+                    <ul class="mt-1 space-y-0.5 text-[7.5px] leading-[1.5] text-zinc-600">
+                      <li class="flex gap-1"><span class="text-zinc-300">•</span>Rebuilt the customer dashboard in React and TypeScript, lifting retention 14%.</li>
+                      <li class="flex gap-1"><span class="text-zinc-300">•</span>Automated release checks with Git hooks, cutting broken deploys by 60%.</li>
+                    </ul>
+                  </div>
+
+                  <div class="mt-3">
+                    <p class="border-b border-zinc-200 pb-0.5 text-[7.5px] font-semibold uppercase tracking-[0.12em] text-zinc-700">Projects</p>
+                    <div class="mt-1.5">
+                      <p class="text-[8px] font-semibold text-zinc-800">Atlas — analytics workspace</p>
+                      <p class="text-[7.5px] leading-[1.5] text-zinc-600">Next.js + Tailwind CSS app with 4.2k monthly users.</p>
+                    </div>
+                  </div>
+
+                  <div class="mt-3">
+                    <p class="border-b border-zinc-200 pb-0.5 text-[7.5px] font-semibold uppercase tracking-[0.12em] text-zinc-700">Skills</p>
+                    <div class="mt-1.5 space-y-0.5 text-[7.5px] leading-[1.5] text-zinc-600">
+                      <p><span class="font-medium text-zinc-800">Frontend:</span> React, Next.js, TypeScript, Tailwind CSS</p>
+                      <p><span class="font-medium text-zinc-800">Backend:</span> Node.js, Python, FastAPI, PostgreSQL</p>
+                    </div>
+                  </div>
+
+                  <!-- fade the page bottom so it reads as a preview, not a full page -->
+                  <div class="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- floating AI result pill -->
+            <div class="absolute -bottom-5 left-4 flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1.5 shadow-lg shadow-zinc-900/10 sm:left-6">
+              <span class="grid h-4 w-4 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="h-2.5 w-2.5">
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+              </span>
+              <span class="text-[11px] text-zinc-600">Tailored by <span class="font-medium text-zinc-900">gemini-flash-lite</span></span>
+              <span class="font-mono text-[10px] text-zinc-400">12s</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== HOW TO USE ============================== -->
+    <section id="how" class="border-t border-zinc-200/80 bg-zinc-50/60">
+      <div class="mx-auto max-w-6xl px-5 py-16 sm:py-20">
+
+        <div class="max-w-2xl">
+          <p class="text-[12px] font-medium uppercase tracking-[0.16em] text-zinc-400">How to use it</p>
+          <h2 class="mt-3 text-3xl font-semibold tracking-[-0.02em] sm:text-4xl">
+            From a job posting to a printed PDF.
+          </h2>
+          <p class="mt-3 text-[15px] leading-relaxed text-zinc-500">
+            Three steps. The AI only runs when you click a button — browsing,
+            editing and printing never need it.
+          </p>
+        </div>
+
+        <div class="mt-10 grid gap-4 lg:grid-cols-3">
+
+          <!-- Step 1 -->
+          <article class="step group rounded-2xl border border-zinc-200 bg-white p-6 transition-shadow hover:shadow-lg hover:shadow-zinc-900/[0.04]">
+            <div class="flex items-center justify-between">
+              <span class="step-num font-mono text-[12px] text-zinc-400 transition-colors">01</span>
+              <span class="grid h-9 w-9 place-items-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-700">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+              </span>
+            </div>
+            <h3 class="mt-5 text-[17px] font-semibold tracking-tight">Build your profile once</h3>
+            <p class="mt-2 text-[14px] leading-relaxed text-zinc-500">
+              Paste the text of your existing CV and hit <span class="font-medium text-zinc-700">Fill with AI</span>
+              — it only fills the empty fields. Or type everything in by hand. One
+              English master profile, autosaved as you go.
+            </p>
+            <p class="mt-5 flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
+              One time setup
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="step-arrow h-3 w-3">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </p>
+          </article>
+
+          <!-- Step 2 -->
+          <article class="step group rounded-2xl border border-zinc-200 bg-white p-6 transition-shadow hover:shadow-lg hover:shadow-zinc-900/[0.04]">
+            <div class="flex items-center justify-between">
+              <span class="step-num font-mono text-[12px] text-zinc-400 transition-colors">02</span>
+              <span class="grid h-9 w-9 place-items-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-700">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                  <path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
+                  <path d="M9 3h6v4H9zM8 13h8M8 17h5" />
+                </svg>
+              </span>
+            </div>
+            <h3 class="mt-5 text-[17px] font-semibold tracking-tight">Paste the job description</h3>
+            <p class="mt-2 text-[14px] leading-relaxed text-zinc-500">
+              The AI rewrites your summary, experience and projects for that
+              posting, reorders your skills around it, and extracts the
+              keywords. If the AI fails, you get a readable error and nothing
+              is saved.
+            </p>
+            <p class="mt-5 flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
+              Right after you apply
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="step-arrow h-3 w-3">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </p>
+          </article>
+
+          <!-- Step 3 -->
+          <article class="step group rounded-2xl border border-zinc-200 bg-white p-6 transition-shadow hover:shadow-lg hover:shadow-zinc-900/[0.04]">
+            <div class="flex items-center justify-between">
+              <span class="step-num font-mono text-[12px] text-zinc-400 transition-colors">03</span>
+              <span class="grid h-9 w-9 place-items-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-700">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                  <path d="M6 9V3h12v6M6 18H4a2 2 0 01-2-2v-4a2 2 0 012-2h16a2 2 0 012 2v4a2 2 0 01-2 2h-2" />
+                  <path d="M6 14h12v7H6z" />
+                </svg>
+              </span>
+            </div>
+            <h3 class="mt-5 text-[17px] font-semibold tracking-tight">Close the gaps, then print</h3>
+            <p class="mt-2 text-[14px] leading-relaxed text-zinc-500">
+              <span class="text-emerald-700">Green</span> is covered,
+              <span class="text-red-600">red</span> is a required gap,
+              <span class="text-orange-600">orange</span> is nice to have.
+              Edit the A4 sheet inline, ask the AI editor for changes, switch to
+              French, print or save as PDF.
+            </p>
+            <p class="mt-5 flex items-center gap-1.5 text-[12px] font-medium text-zinc-400">
+              Ready to send
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="step-arrow h-3 w-3">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </p>
+          </article>
+
+        </div>
+
+        <!-- small honest note -->
+        <div class="mt-6 flex items-start gap-3 rounded-2xl border border-zinc-200 bg-white p-5">
+          <span class="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-zinc-900 text-white">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+          </span>
+          <p class="text-[13.5px] leading-relaxed text-zinc-500">
+            <span class="font-medium text-zinc-800">Everything stays on your machine.</span>
+            Your profile, CVs and job postings live in a local Postgres database.
+            The only thing that leaves is the text you send to a free model when
+            you press an AI button.
+          </p>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ============================== CTA / GET IT ============================== -->
+    <section id="install" class="border-t border-zinc-200/80">
+      <div class="mx-auto max-w-6xl px-5 py-16 sm:py-20">
+        <div class="relative overflow-hidden rounded-3xl border border-zinc-200 bg-zinc-900 px-6 py-12 text-center sm:px-12 sm:py-16">
+          <div class="pointer-events-none absolute inset-0 opacity-[0.14]"
+               style="background-image: radial-gradient(circle at 1px 1px, #fff 1px, transparent 0); background-size: 22px 22px;"></div>
+
+          <div class="relative">
+            <h2 class="mx-auto max-w-2xl text-3xl font-semibold tracking-[-0.02em] text-white sm:text-4xl">
+              See it work before you install it.
+            </h2>
+            <p class="mx-auto mt-3 max-w-xl text-[14.5px] leading-relaxed text-zinc-400">
+              Try the demo, or install CVPolish locally and point it at your own
+              CV and a real job posting.
+            </p>
+
+            <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <a href="http://localhost:3000"
+                 class="group inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-200 sm:w-auto">
+                Try the live demo
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4 transition-transform group-hover:translate-x-0.5">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </a>
+              <a href="https://github.com/B00ZI/CVpolish#one-command-install"
+                 class="inline-flex w-full items-center justify-center gap-2 rounded-full border border-zinc-700 px-6 py-3 text-sm font-medium text-zinc-100 transition-colors hover:border-zinc-500 hover:bg-white/5 sm:w-auto">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4">
+                  <path d="M12 3v12M7 10l5 5 5-5M4 21h16" />
+                </svg>
+                Get the installer
+              </a>
+            </div>
+
+            <p class="mt-4 text-[12px] text-zinc-500">
+              Docker Desktop + one free key. Scripts:
+              <a href="https://github.com/B00ZI/CVpolish/blob/main/install.cmd" class="text-zinc-300 underline decoration-zinc-600 underline-offset-2 transition-colors hover:text-white">install.cmd</a>
+              ·
+              <a href="https://github.com/B00ZI/CVpolish/blob/main/install.ps1" class="text-zinc-300 underline decoration-zinc-600 underline-offset-2 transition-colors hover:text-white">install.ps1</a>
+              ·
+              <a href="https://github.com/B00ZI/CVpolish/blob/main/install.sh" class="text-zinc-300 underline decoration-zinc-600 underline-offset-2 transition-colors hover:text-white">install.sh</a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ============================== FOOTER ============================== -->
+  <footer class="border-t border-zinc-200/80">
+    <div class="mx-auto max-w-6xl px-5 py-10">
+      <div class="flex flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
+
+        <div class="max-w-sm">
+          <div class="flex items-center gap-2">
+            <span class="grid h-6 w-6 place-items-center rounded-md bg-zinc-900 text-white">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3 w-3">
+                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+              </svg>
+            </span>
+            <span class="text-[14px] font-semibold tracking-tight">CVPolish</span>
+          </div>
+          <p class="mt-3 text-[13px] leading-relaxed text-zinc-500">
+            A personal project: one master profile in, a CV tailored to the job
+            posting out. Built to stay small and run locally.
+          </p>
+        </div>
+
+        <div class="flex gap-12 sm:gap-16">
+          <div>
+            <p class="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-400">Project</p>
+            <ul class="mt-3 space-y-2 text-[13px]">
+              <li><a href="https://github.com/B00ZI/CVpolish" class="text-zinc-600 transition-colors hover:text-zinc-900">Source code</a></li>
+              <li><a href="http://localhost:3000" class="text-zinc-600 transition-colors hover:text-zinc-900">Live demo</a></li>
+              <li><a href="https://github.com/B00ZI/CVpolish#one-command-install" class="text-zinc-600 transition-colors hover:text-zinc-900">Install guide</a></li>
+            </ul>
+          </div>
+          <div>
+            <p class="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-400">Built with</p>
+            <ul class="mt-3 space-y-2 text-[13px] text-zinc-600">
+              <li>Next.js + React</li>
+              <li>FastAPI + Postgres</li>
+              <li>Gemini &amp; Groq free tiers</li>
+              <li>Docker Compose</li>
+            </ul>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="mt-9 flex flex-col gap-2 border-t border-zinc-200/80 pt-5 text-[12px] text-zinc-400 sm:flex-row sm:items-center sm:justify-between">
+        <p>© <span id="year">2026</span> CVPolish. Personal portfolio project.</p>
+        <p>No paid APIs. No tracking. No accounts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("year").textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>
