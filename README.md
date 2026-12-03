@@ -4,6 +4,20 @@ Paste a job description → AI tailors your CV from one master profile → see k
 
 Free AI models only (Gemini / Groq free tiers). Personal tool, built to be fast and light: Postgres + FastAPI + Next.js, all in Docker.
 
+## One-command install
+
+```bat
+rem Windows — double-click install.cmd, or run:
+install.cmd
+```
+
+```bash
+# macOS / Linux
+./install.sh
+```
+
+The installer checks Docker, creates `.env`, asks for free API keys with hidden input, and starts the app. Existing `.env` files are never changed. Keys stay in local `.env` (gitignored) — nothing is hosted or shared.
+
 ## Quick start
 
 ```bash
