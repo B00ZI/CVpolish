@@ -3,7 +3,7 @@
 // structure it creates on first GET).
 
 import { api } from "./api";
-import type { MasterProfile } from "./types";
+import type { FillProfileResponse, MasterProfile } from "./types";
 
 /** Valid empty profile — matches the backend's empty-structure response.
  *  updatedAt is a fixed placeholder (never read; keeps prerender pure). */
@@ -32,4 +32,13 @@ export function saveProfile(profile: MasterProfile): Promise<MasterProfile> {
 /** Reset → server returns the fresh empty structure. */
 export function clearProfile(): Promise<MasterProfile> {
   return api<MasterProfile>("/api/profile", { method: "DELETE" });
+}
+
+/** Paste CV text → AI proposes a profile shape (no DB write server-side). */
+export function fillProfileFromText(text: string): Promise<FillProfileResponse> {
+  return api<FillProfileResponse>("/api/profile/fill", {
+    method: "POST",
+    json: { text },
+    timeoutMs: 70_000,
+  });
 }

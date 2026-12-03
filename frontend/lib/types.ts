@@ -154,3 +154,8 @@ export interface AiEvent {
   status: "failed" | "ok";
   reason: string | null;
 }
+
+export interface FillProfileResponse {
+  profile: MasterProfile;
+  aiEvents: AiEvent[];
+}

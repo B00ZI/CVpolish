@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { MasterProfile } from "@/lib/types";
@@ -9,10 +11,13 @@ import { profileCompleteness } from "@/lib/completeness";
 import {
   clearProfile,
   emptyProfile,
+  fillProfileFromText,
   loadProfile,
   saveProfile,
 } from "@/lib/profile-store";
-import { errMsg } from "@/lib/api";
+import { mergeProfile } from "@/lib/profile-merge";
+import { ApiError, errMsg } from "@/lib/api";
+import { AiActivity, type AiActivityState } from "@/components/ai-activity";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BackLink, TopBar } from "@/components/top-bar";
 import {
@@ -50,6 +55,9 @@ export function ProfileEditor() {
   const [active, setActive] = useState<string>("contact");
   const [confirmReset, setConfirmReset] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [fillText, setFillText] = useState("");
+  const [filling, setFilling] = useState(false);
+  const [activity, setActivity] = useState<AiActivityState | null>(null);
   const firstSave = useRef(true);
   const editedBeforeLoad = useRef(false);
   const skipNextSave = useRef(false);
@@ -132,6 +140,39 @@ export function ProfileEditor() {
       });
     } catch (e) {
       toast.error("Delete failed", { description: errMsg(e) });
+    }
+  }
+
+  async function fillFromText() {
+    if (!loaded || filling || !fillText.trim()) return;
+    setFilling(true);
+    setActivity({
+      phase: "loading",
+      title: "Filling your profile…",
+      detail: "Free models can take a minute.",
+    });
+    try {
+      const result = await fillProfileFromText(fillText.trim());
+      const merged = mergeProfile(profile, result.profile);
+      setProfile(merged.profile);
+      setFillText("");
+      setActivity({
+        phase: "success",
+        title: "Profile filled",
+        detail: merged.added
+          ? `${merged.added} new details added — saving now.`
+          : "Nothing new found in that text.",
+        events: result.aiEvents,
+      });
+    } catch (e) {
+      setActivity({
+        phase: "error",
+        title: "Couldn't fill your profile",
+        detail: errMsg(e),
+        events: e instanceof ApiError ? e.events : [],
+      });
+    } finally {
+      setFilling(false);
     }
   }
 
@@ -225,6 +266,40 @@ export function ProfileEditor() {
             </p>
           </header>
 
+          <section className="mb-6 rounded-xl border border-border bg-card p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-medium">Fill from text</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Paste text from your CV — AI fills only the fields you have
+                  left empty. Nothing already saved is overwritten.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!loaded || filling || !fillText.trim()}
+                onClick={fillFromText}
+                className="shrink-0"
+              >
+                {filling ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+                )}
+                {filling ? "Filling…" : "Fill with AI"}
+              </Button>
+            </div>
+            <Textarea
+              value={fillText}
+              onChange={(e) => setFillText(e.target.value)}
+              disabled={filling}
+              rows={5}
+              placeholder="Paste your CV text here — contact details, summary, experience, projects, skills, education…"
+              className="mt-3 text-[13px] leading-relaxed"
+            />
+          </section>
+
           <ContactSection profile={profile} update={update} />
           <SummarySection profile={profile} update={update} />
           <SkillsSection profile={profile} update={update} />
@@ -261,6 +336,8 @@ export function ProfileEditor() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AiActivity state={activity} onClose={() => setActivity(null)} />
     </div>
   );
 }
